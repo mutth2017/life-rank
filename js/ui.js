@@ -4,6 +4,7 @@ import * as DB from "./store.js";
 import { AREAS, AREA_IDS, CREDIT_PRESETS, CREDIT_SUM, LADDER, TIERS, TIER_NAMES, setTierNames } from "./areas.js";
 import { bust, crest, gem, gateCrest, flourish, setCrestSet } from "./art.js";
 import { textToPack } from "./textimport.js";
+import { VERSIONS, EFFORTS, YEAR, chance, project } from "./versions.js";
 
 const $ = s => document.querySelector(s), app = $("#app");
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
@@ -12,7 +13,7 @@ const D = (day, o = { day: "numeric", month: "short" }) => { const [y, m, d] = d
 const monthName = m => D(m + "-01", { month: "long", year: "numeric" });
 const DAYS = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"];
 const KIND = { free: "รอบอิสระ", sun: "รอบวันอาทิตย์", warm: "รอบซ้อม", gate: "ด่านเลื่อนแรงค์", drill: "ฝึก", vocab: "สุ่มทดสอบคำ" };
-const local = { cards: null, result: null, draft: null, credits: null, mode: null, week: null, pack: null, imp: { kind: "quiz", area: "pharm", topic: "", text: "", name: "" } };
+const local = { cards: null, result: null, draft: null, credits: null, mode: null, week: null, effort: 0.8, vw: 52, pack: null, imp: { kind: "quiz", area: "pharm", topic: "", text: "", name: "" } };
 let S, lib, W;
 
 function refresh() { S = R.derive(DB.state.events); setTierNames(S.settings.tiers); setCrestSet(S.settings.crest || "3d", () => { if (!app.classList.contains("full") && !app.contains(document.activeElement)) render(); }); lib = R.libraryOf(DB.state.packs, S); W = R.focusWeek(R.weekState(S), lib); }
@@ -267,7 +268,7 @@ function progress() {
   const old28 = R.accuracy(S.rounds.filter(r => R.diffDays(r.day, W.day) <= 28), "old"), T = Object.entries(S.topics).sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n);
   const c = local.credits ||= { ...S.credits }, sum = AREA_IDS.reduce((a, k) => a + c[k], 0), same = AREA_IDS.every(k => c[k] === S.credits[k]);
   return `<h1>จัดอันดับ</h1><div style="height:12px"></div>${seg([["#/progress", "ภาพรวม", true], ["#/coach", "วิเคราะห์รายเดือน", false]])}
-  ${rankRow(S.overall, "แรงค์รวม")}${bar(S.overall % 100 / 100)}<p><a href="#/ranks">ดูตราครบ 9 ขั้น</a></p>
+  ${rankRow(S.overall, "แรงค์รวม")}${bar(S.overall % 100 / 100)}<p><a href="#/versions">เทียบกับตัวเอง 3 เวอร์ชัน</a></p><p><a href="#/ranks">ดูตราครบ 9 ขั้น</a></p>
   ${S.hist.length ? mainChart() + `<details style="margin-top:10px"><summary>ดูเป็นตาราง</summary><table><tr><th>วันที่</th><th>แรงค์รวม</th></tr>${series(h => h.overall).slice(1).slice(-20).reverse().map(([d, v]) => `<tr><td>${D(d)}</td><td>${R.rankName(v)} · ${Math.floor(v % 100)} RR</td></tr>`).join("")}</table></details>` : `<p class="soft small">กราฟจะขึ้นหลังสอบรอบแรกหรือผ่านเป้าแรก</p>`}
   <section class="sec"><div class="row"><h2>6 ด้าน</h2><span class="soft small">หน่วยกิต</span></div>
   ${AREA_IDS.map(k => { const r = R.rankAt(S.pos[k]), full = k === "pharm" && W.gate.full; return `<div class="arow">${gem(r.tier, r.step)}<a href="#/${k === "pharm" ? "pharm" : "area/" + k}">${AREAS[k].name}<small>${R.rankName(S.pos[k])}${k === "pharm" ? ` · ${full ? 100 : r.rr} RR` : ""}</small>${bar(k === "pharm" ? (full ? 1 : r.rr / 100) : S.checks[k].length % 3 / 3, AREAS[k].color)}</a><div class="cr"><button data-a="cr:${k}:-1" aria-label="ลด${AREAS[k].name}" ${c[k] <= 1 ? "disabled" : ""}>−</button><output>${c[k]}</output><button data-a="cr:${k}:1" aria-label="เพิ่ม${AREAS[k].name}" ${c[k] >= 6 ? "disabled" : ""}>+</button></div></div>`; }).join("")}
@@ -279,6 +280,37 @@ function progress() {
   ${firstVsNow()}
   ${T.length ? `<section class="sec"><details><summary>เภสัชแต่ละหัวข้อ (${T.length})</summary><p class="soft small">เรียงจากที่ควรทวนก่อน</p>${T.map(([id, t]) => `<div class="row" style="margin-top:14px"><span>${topicName(id)}${R.topicRusty(t) ? ` <span class="gold small">เริ่มลืม</span>` : ""}</span><span>${t.ok}/${t.n}</span></div>${bar(t.ok / t.n, AREAS.pharm.color)}`).join("")}</details></section>` : ""}
   ${W.pre ? "" : `<div class="gap" style="margin-top:24px"><a class="btn" href="#/act/${R.actOf(S, W.day)}">การ์ดสรุปแอคนี้</a></div>`}`;
+}
+// ---------- ตัวเรา 3 เวอร์ชันใน 1 ปี (ประมาณการ ไม่กระทบแรงค์) ----------
+const myWeek = day => R.diffDays(S.start, day) / 7;
+const mine = () => { const a = [[0, 0]]; for (const h of S.hist) { const w = myWeek(R.dayOf(h.t)); if (w >= 0 && w <= YEAR) a.push([w, h.overall]); } const now = Math.min(YEAR, myWeek(W.day)); if (now >= 0 && a.at(-1)[0] < now) a.push([now, a.at(-1)[1]]); return a; };
+function versionsView() {
+  const V = project(S.credits, local.effort), at = local.vw, now = myWeek(W.day), me = mine(), w = 350, h = 236, l = 0, r = 66, b = 24;
+  const top = Math.ceil(Math.max(...V.map(v => v.overall[YEAR]), ...me.map(p => p[1])) / 300 + 0.05) * 300;
+  const X = x => +(l + x / YEAR * (w - l - r)).toFixed(1), Y = v => +(16 + (1 - v / top) * (h - b - 16)).toFixed(1);
+  let g = ""; for (let v = 0; v <= top; v += 300) g += `<path d="M0 ${Y(v)}H${w - r}" stroke="var(--line)"/>${v && v < top ? `<text x="0" y="${+(Y(v) - 6).toFixed(1)}">${TIERS[v / 300]}</text>` : ""}`;
+  // ป้ายท้ายเส้นห่างกันอย่างน้อย 17 หน่วย
+  let last = 1e9; const label = Object.fromEntries(V.slice().sort((x, y) => x.overall[YEAR] - y.overall[YEAR]).map(v => [v.id, last = Math.min(Y(v.overall[YEAR]) + 4, last - 17)]));
+  g += V.map(v => `<path d="${v.overall.map((o, x) => (x ? "L" : "M") + X(x) + " " + Y(o)).join("")}" fill="none" stroke="${v.color}" stroke-width="2" stroke-linejoin="round"/><circle cx="${X(YEAR)}" cy="${Y(v.overall[YEAR])}" r="4" fill="${v.color}"/><text x="${X(YEAR) + 8}" y="${label[v.id]}" style="fill:var(--ink)">${v.name}</text>`).join("");
+  if (now >= 0) g += `<path d="${pathOf(me, X, Y)}" fill="none" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round"/><circle cx="${X(me.at(-1)[0])}" cy="${Y(me.at(-1)[1])}" r="5" fill="var(--ink)" stroke="var(--bg)" stroke-width="2"/>`;
+  if (at < YEAR) g += `<path d="M${X(at)} 16V${h - b}" stroke="var(--soft)" stroke-dasharray="3 3"/>` + V.map(v => `<circle cx="${X(at)}" cy="${Y(v.overall[at])}" r="4" fill="${v.color}" stroke="var(--bg)" stroke-width="2"/>`).join("");
+  g += `<text x="0" y="${h - 4}">เริ่ม</text><text x="${X(26)}" y="${h - 4}" text-anchor="middle">ครึ่งปี</text><text x="${X(YEAR)}" y="${h - 4}" text-anchor="end">1 ปี</text>`;
+  const row = (pos, color, name, sub) => { const k = R.rankAt(pos); return `<li class="vrow">${gem(k.tier, k.step)}<span><i style="background:${color}"></i>${name}<small>${sub}</small></span><b class="rk">${R.rankName(pos)}</b></li>`; };
+  const seen = me.filter(p => p[0] <= at + 0.99).at(-1)[1], past = now >= at;
+  return `<figure class="chart"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="แรงค์รวมโดยประมาณเมื่อครบ 1 ปี ${V.map(v => `${v.name} ${R.rankName(v.overall[YEAR])}`).join(", ")}">${g}</svg></figure>
+  <p class="soft small" style="margin-top:14px">แรงค์รวมในสัปดาห์ที่ ${at}${at === YEAR ? " (ครบ 1 ปี)" : ""}</p>
+  <ul class="list">${V.slice().reverse().map(v => row(v.overall[at], v.color, v.name, `${Math.floor(v.overall[at] % 100)} / 100 RR`)).join("")}${now < 0 ? row(S.overall, "var(--ink)", "คุณตอนนี้", `เริ่มนับ ${D(S.start)}`) : row(past ? seen : S.overall, "var(--ink)", past ? "คุณในสัปดาห์นั้น" : "คุณตอนนี้", past ? "แรงค์จริง" : `แรงค์จริง สัปดาห์ที่ ${Math.floor(now)}`)}</ul>`;
+}
+function versions() {
+  const full = project(S.credits, 1), half = project(S.credits, 0.5), end = v => v.overall[YEAR], beat = half.filter(v => v.id !== "plain" && end(v) < end(full[0])).at(-1), eff = project(S.credits, local.effort);
+  return `${back("#/progress", "จัดอันดับ")}<h1>ตัวคุณ 3 เวอร์ชัน</h1><p class="soft">ถ้าขยันเท่ากัน แต่เก่งไม่เท่ากัน ใน 1 ปีจะอยู่แรงค์ไหน</p>
+  <p class="soft small" style="margin:18px 0 6px">ทำตามแผนได้กี่สัปดาห์</p>${seg(EFFORTS.map(([k, t]) => ["effort:" + k, t, local.effort === k]))}
+  <div id="vs">${versionsView()}</div>
+  <label style="margin-top:16px">เลื่อนดูทีละสัปดาห์<input type="range" min="0" max="${YEAR}" value="${local.vw}" data-vw></label>
+  ${beat ? `<div class="note" style="margin-top:18px"><b>ความสม่ำเสมอไปได้ไกลกว่าความเก่ง</b><p class="small">คนธรรมดาที่ทำทุกสัปดาห์จบปีที่ ${R.rankName(end(full[0]))} สูงกว่า${beat.name}ที่ทำแค่ครึ่งหนึ่ง ซึ่งจบที่ ${R.rankName(end(beat))}</p></div>` : ""}
+  <section class="sec"><details><summary>แต่ละด้านเมื่อครบ 1 ปี</summary><table class="v3"><tr><th>ด้าน</th>${eff.map(v => `<th>${v.name}</th>`).join("")}</tr>${AREA_IDS.map(k => `<tr><td>${AREAS[k].short}</td>${eff.map(v => `<td>${R.rankName(v.pos[k][YEAR])}</td>`).join("")}</tr>`).join("")}</table><p class="soft small">หุ่นใช้เวลาเท่ากันทุกคน ลงทุนต้องรอผลจริงเป็นเดือน ความเก่งจึงช่วยสองด้านนี้ได้น้อย</p></details>
+  <details><summary>ตัวเลขพวกนี้มาจากไหน</summary><p class="small">แอปจำลอง 1 ปีด้วยกติกา RR และด่านเลื่อนแรงค์จริงของเกม กับหน่วยกิตที่คุณตั้งไว้ตอนนี้ แต่ระดับความเก่งและเวลาฝึกเป็น<b>ค่าที่ Claude ประมาณ</b> ไม่ได้มาจากข้อมูลของคุณ ใช้ดูทิศทาง ไม่ใช่คำทำนาย</p>
+  <table class="v3"><tr><th>สมมติว่า</th>${VERSIONS.map(v => `<th>${v.name}</th>`).join("")}</tr><tr><td>ตอบถูกวันแรก</td>${VERSIONS.map(v => `<td>${pct(chance(v.base, 0))}</td>`).join("")}</tr><tr><td>เภสัชเก่งขึ้นต่อปี (แรงค์ใหญ่)</td>${VERSIONS.map(v => `<td>${v.gain}</td>`).join("")}</tr><tr><td>ฝึกอังกฤษ พูด จีน ลงทุนได้เร็ว</td>${VERSIONS.map(v => `<td>${v.speed} เท่า</td>`).join("")}</tr></table></details></section>`;
 }
 function firstVsNow() {
   const by = {}; for (const m of S.measures) (by[m.area + "|" + m.label] ||= []).push(m);
@@ -349,9 +381,9 @@ function ranks(arg) {
   return `${back("#/progress", "จัดอันดับ")}<h1>ตราแรงค์ 9 ขั้น</h1><div class="rkbig">${crest(i, i < now ? 3 : i === now ? R.rankAt(S.overall).step : 0)}<h2 class="rk">${TIERS[i]}</h2><p class="soft small">${i === now ? `ตอนนี้อยู่ ${R.rankName(S.overall)}` : i < now ? "ผ่านมาแล้ว" : `อีก ${Math.ceil(i * 300 - S.overall)} RR จากแรงค์รวมตอนนี้`}</p></div>
   <div class="rk9">${TIERS.map((t, k) => `<a href="#/ranks/${k}" ${k === i ? `aria-current="true"` : ""}>${gem(k)}<b class="rk">${t}</b><small>${k === now ? "อยู่ตรงนี้" : k < now ? "✓ ผ่านแล้ว" : ""}</small></a>`).join("")}</div>`;
 }
-const ROUTES = { "": home, pharm, exam, gate, plan, exams, play, cards, area, progress, act, coach, ranks, library, settings };
+const ROUTES = { "": home, pharm, exam, gate, plan, exams, play, cards, area, progress, act, coach, ranks, versions, library, settings };
 const TABS = [["", "หน้าแรก", "M4 11l8-7 8 7v9h-5v-6H9v6H4z"], ["pharm", "เควสต์", "M5 4h11l3 3v13H5zM9 10h6M9 14h6"], ["progress", "จัดอันดับ", "M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6zM9 12l2 2 4-4"], ["library", "ฉัน", "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6"]];
-const PARENT = { exam: "pharm", gate: "pharm", plan: "pharm", exams: "pharm", area: "pharm", coach: "progress", act: "progress", ranks: "progress", settings: "library" };
+const PARENT = { exam: "pharm", gate: "pharm", plan: "pharm", exams: "pharm", area: "pharm", coach: "progress", act: "progress", ranks: "progress", versions: "progress", settings: "library" };
 let lastRoute = null;
 function render() {
   const [r = "", arg] = location.hash.replace(/^#\/?/, "").split("/"), f = ROUTES[r] || home, full = r === "play" || r === "cards";
@@ -368,6 +400,7 @@ async function exportFile() {
 }
 const home4 = a => a && a !== "pharm" ? "#/area/" + a : "#/pharm";
 const ACT = {
+  effort: k => { local.effort = +k; render(); },
   crest: async k => { await log("setting", { k: "crest", v: k }); render(); say("เปลี่ยนชุดตราแล้ว"); },
   start, resume: () => go("#/play"), ans: i => answer(+i), next, leave: () => go("#/"), closeUp: h => { $("#over").innerHTML = ""; if (h) { local.result = null; go("#/"); } },
   closeRes: a => { local.result = null; go(home4(a)); }, dropLive: async a => { await DB.setLive(null); go(home4(a)); },
@@ -414,6 +447,7 @@ let busy = false;
 const guard = async f => { if (busy) return; busy = true; try { await f(); } catch (e) { console.error(e); say(e.message || "มีบางอย่างผิดพลาด ลองอีกครั้ง"); } busy = false; };
 document.addEventListener("click", e => { const b = e.target.closest("[data-a]"); if (!b || b.disabled) return; const [a, ...args] = b.dataset.a.split(":"); if (ACT[a]) guard(() => ACT[a](...args)); });
 document.addEventListener("submit", e => { const f = e.target.closest("[data-f]"); if (!f) return; e.preventDefault(); const d = Object.fromEntries(new FormData(f)); guard(() => FORM[f.dataset.f](d, f.dataset.k)); });
+document.addEventListener("input", e => { if (e.target.matches("[data-vw]")) { local.vw = +e.target.value; $("#vs").innerHTML = versionsView(); } });
 document.addEventListener("change", e => {
   const i = e.target.closest("[data-file]"); if (!i?.files[0]) return; const file = i.files[0];
   guard(async () => {
