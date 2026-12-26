@@ -1,0 +1,454 @@
+// หน้าจอทั้งหมด: อ่านสถานะจาก rules.js แล้ววาด ไม่มีกติกาอยู่ในไฟล์นี้
+import * as R from "./rules.js";
+import * as DB from "./store.js";
+import { AREAS, AREA_IDS, CREDIT_PRESETS, CREDIT_SUM, LADDER, TIERS, TIER_NAMES, setTierNames } from "./areas.js";
+import { bust, crest, gem, gateCrest, flourish, setCrestSet } from "./art.js";
+import { textToPack } from "./textimport.js";
+
+const $ = s => document.querySelector(s), app = $("#app");
+const esc = t => String(t ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
+const pct = x => Math.round(x * 100) + "%", sign = x => (x > 0 ? "+" : x < 0 ? "−" : "") + Math.abs(x);
+const D = (day, o = { day: "numeric", month: "short" }) => { const [y, m, d] = day.split("-").map(Number); return new Date(y, m - 1, d, 12).toLocaleDateString("th-TH", o); };
+const monthName = m => D(m + "-01", { month: "long", year: "numeric" });
+const DAYS = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"];
+const KIND = { free: "รอบอิสระ", sun: "รอบวันอาทิตย์", warm: "รอบซ้อม", gate: "ด่านเลื่อนแรงค์", drill: "ฝึก", vocab: "สุ่มทดสอบคำ" };
+const local = { cards: null, result: null, draft: null, credits: null, mode: null, week: null, pack: null, imp: { kind: "quiz", area: "pharm", topic: "", text: "", name: "" } };
+let S, lib, W;
+
+function refresh() { S = R.derive(DB.state.events); setTierNames(S.settings.tiers); setCrestSet(S.settings.crest || "3d", () => { if (!app.classList.contains("full") && !app.contains(document.activeElement)) render(); }); lib = R.libraryOf(DB.state.packs, S); W = R.focusWeek(R.weekState(S), lib); }
+const go = h => { if (location.hash === h) render(); else location.hash = h; };
+let sayT; function say(t) { $("#say").innerHTML = `<div class="toast">${esc(t)}</div>`; clearTimeout(sayT); sayT = setTimeout(() => { $("#say").innerHTML = ""; }, 2600); }
+const lit = pos => Object.fromEntries(AREA_IDS.map(k => [AREAS[k].part, Math.sqrt((pos[k] || 0) / 2700) * .98 + (pos[k] ? .02 : .03)]));
+
+// บันทึกเหตุการณ์ แล้วฉลองถ้ามีด้านใดขึ้นขั้น
+async function log(type, data) {
+  const a = S; await DB.add(type, data); refresh();
+  const step = p => Math.floor(p / 100), up = AREA_IDS.find(k => step(S.pos[k]) > step(a.pos[k]));
+  if (up || step(S.overall) > step(a.overall)) celebrate(a, up);
+}
+function celebrate(a, area) {
+  const all = Math.floor(S.overall / 100) > Math.floor(a.overall / 100), pos = all ? S.overall : S.pos[area], was = all ? a.overall : a.pos[area], r = R.rankAt(pos), bigUp = r.tier > R.rankAt(was).tier;
+  const next = area && LADDER[area]?.[S.checks[area].length]?.[0], got = !area ? [] : area === "pharm" ? (bigUp ? ["ผ่านด่านด้วยเรื่องใหม่และของเก่า", "ข้อสอบยากขึ้นตามแรงค์", "โล่กันตกแรงค์ 1 ครั้ง"] : ["RR จากข้อที่ตอบถูก"]) : [`ผ่านเป้า: ${LADDER[area][S.checks[area].length - 1]?.[0]}`, next && `เป้าถัดไป: ${next}`].filter(Boolean);
+  if (bigUp) got.unshift(`ตราแรงค์ ${TIERS[r.tier]}`);
+  const sparks = [...Array(18)].map((_, i) => `<i style="--x:${Math.round(Math.cos(i * 1.1) * (90 + i % 4 * 22))}px;--y:${Math.round(Math.sin(i * 1.1) * (90 + i % 3 * 26))}px;animation-delay:${.3 + i * .06}s"></i>`).join("");
+  $("#over").innerHTML = `<div class="up" role="dialog" aria-label="เลื่อนแรงค์"><small class="cap">${bigUp ? "PROMOTED" : "RANK UP"}</small><b class="ttl">${bigUp ? "เลื่อนแรงค์สำเร็จ!" : "ขึ้นขั้นแล้ว"}</b><small class="cap"><i>✦</i> ${all ? "แรงค์รวม" : AREAS[area].name} <i>✦</i></small><div class="stage">${flourish("l")}${crest(r.tier, r.step)}${flourish("r")}${sparks}</div><h1 class="rk">${R.rankName(pos)}</h1>${all || area === "pharm" ? `<p class="rr1">${r.rr} / 100 RR</p>` : ""}<span class="soft small">${R.rankName(was)} → ${R.rankName(pos)}</span>${got.length ? `<ul>${got.map(g => `<li>${esc(g)}</li>`).join("")}</ul>` : "<br>"}<button class="go" data-a="closeUp:${bigUp ? "home" : ""}">${bigUp ? "เข้าสู่หน้าแรก →" : "ไปต่อ →"}</button></div>`;
+  $("#over button").focus();
+}
+
+// ---------- ชิ้นส่วนที่ใช้ซ้ำ ----------
+const bar = (v, c) => `<div class="bar"><i style="transform:scaleX(${Math.max(0, Math.min(1, v))})${c ? `;background:${c}` : ""}"></i></div>`;
+const rankRow = (pos, label, rr) => { const r = R.rankAt(pos); return `<div class="rank">${gem(r.tier, r.step)}<div><div class="num">${R.rankName(pos)}</div><span class="soft small">${label}</span></div><div class="rr">${rr ?? r.rr}<small> / 100 RR</small></div></div>`; };
+const seg = items => `<div class="seg">${items.map(([href, t, on]) => href[0] === "#" ? `<a href="${href}" ${on ? `aria-current="true"` : ""}>${t}</a>` : `<button data-a="${href}" aria-pressed="${!!on}">${t}</button>`).join("")}</div>`;
+const arrow = `<i aria-hidden="true">→</i>`;
+const back = (h, t) => `<a class="back" href="${h}">‹ ${t}</a>`;
+const topicName = id => esc(lib.topics[id]?.name || id);
+const btn = (a, label, sub, cls = "") => `<button class="${cls}" data-a="${a}">${label}${sub ? `<small>${sub}</small>` : ""}</button>`;
+
+// งานเดียวที่ควรทำตอนนี้ [ลิงก์หรือคำสั่ง, ข้อความ, คำอธิบาย]
+function todayNext() {
+  const L = DB.state.live;
+  if (L && !L.area) return ["resume", "ทำข้อสอบต่อ", `${KIND[L.kind]} ข้อ ${L.i + 1} จาก ${L.qs.length}`];
+  if (!lib.questions.length) return ["#/library", "นำเข้าข้อสอบชุดแรก", "เลือกไฟล์ที่ได้จาก Claude"];
+  if (W.sunOpen) return ["#/exam", "เริ่มสอบ", "รอบวันอาทิตย์ 20 ข้อ ก่อน 20:00 น."];
+  if (W.gateOpen) return ["#/gate", "เริ่มด่านเลื่อนแรงค์", "เภสัช 20 ข้อ ไม่ผ่านก็ไม่เสีย RR"];
+  if (W.pre) return ["#/exam", "เริ่มสอบ", `รอบซ้อม เริ่มนับ RR ${D(S.start)}`];
+  if (W.freeOpen && !W.paused) return ["#/exam", "เริ่มสอบ", "รอบอิสระ 10 ข้อ เลือกวันเอง จ.–ศ."];
+  return ["cards", "ทวนการ์ด", W.dow === 5 ? "เตรียมสอบพรุ่งนี้" : "ราว 5 นาที"];
+}
+const todayAction = (cls = "") => { const [a, t] = todayNext(); return a[0] === "#" ? `<a class="btn go ${cls}" href="${a}">${t} →</a>` : `<button class="go ${cls}" data-a="${a}">${t} →</button>`; };
+// iPhone เก็บข้อมูลของแท็บ Safari กับแอปบนหน้าจอโฮมแยกกัน จึงต้องติดตั้งก่อนนำเข้าข้อสอบ
+const inSafari = /iPhone|iPad/.test(navigator.userAgent) && navigator.standalone === false && location.protocol !== "file:";
+const installTip = () => inSafari ? `<div class="note" style="margin-top:14px;text-align:left"><b>ติดตั้งก่อนเริ่มเล่น</b><p class="small">แตะปุ่มแชร์ใน Safari แล้วเลือก “เพิ่มไปยังหน้าจอโฮม” จากนั้นเปิดจากไอคอน ข้อมูลที่เล่นในแท็บนี้จะไม่ตามไปในแอป</p></div>` : "";
+function nudge() {
+  if (!DB.state.events.length) return "";
+  if (!DB.cloudReady || DB.localOnly()) return `<div class="note">ข้อมูลอยู่ในเครื่องนี้เครื่องเดียว ${DB.cloudReady ? `<a href="#/settings">ล็อกอินเพื่อสำรองออนไลน์</a>` : `<a href="#/settings">บันทึกไฟล์สำรอง</a>`}</div>`;
+  return DB.state.sync === "off" ? `<p class="soft small" style="margin-top:14px">${esc(DB.state.error)}</p>` : "";
+}
+
+// วัดจุดเริ่มต้นครบ 6 ด้านในเดือนแรก
+function placement() {
+  const P = R.placement(S), left = P.filter(x => !x.done);
+  if (!left.length || W.day > R.addDays(S.start, 28)) return "";
+  const x = left.find(x => x.area !== "pharm") || left[0], k = x.area;
+  return `<div class="note"><b>วัดจุดเริ่มต้น ${6 - left.length}/6 ด้าน</b><br>ต่อไป: <a href="#/${k === "pharm" ? "pharm" : "area/" + k}">${AREAS[k].short} · ${esc(k === "pharm" ? "ซ้อมหรือสอบรอบแรก" : LADDER[k][0][0])}</a></div>`;
+}
+// ---------- หน้าแรก ----------
+function home() {
+  const r = R.rankAt(S.overall);
+  return `<div class="home"><header>ไต่แรงค์ชีวิต</header>${crest(r.tier, r.step)}<h1 class="rk">${R.rankName(S.overall)}</h1><p class="rr1">${r.rr} / 100 RR</p>${bar(S.overall % 100 / 100)}
+  ${W.gate.full ? `<p style="margin-top:12px"><a class="promo" href="#/gate" style="text-decoration:none">PROMO READY · เภสัช</a></p>` : ""}${todayAction("cta")}${installTip()}</div>`;
+}
+
+// ---------- เภสัช ----------
+function pharm() {
+  const p = S.pharm, g = W.gate, plan = R.planOf(S, lib, W.day), ready = R.readiness(S, lib, W.day), st = R.stock(S, lib), rust = R.rustyCards(S, lib, W.day).length, tips = lib.books.filter(b => b.area === "pharm");
+  const weekDays = DAYS.map((d, i) => { const day = R.addDays(W.week, i), done = S.rounds.find(r => r.day === day), c = S.cardDays[day]; return `<div class="${i === W.dow ? "now " : ""}${done ? "done " : ""}${i === 6 ? "lock" : ""}">${d}<i>${done ? done.right : c ? "การ์ด" : i === 6 ? "สอบ" : ""}</i></div>`; }).join("");
+  const rusty = Object.entries(S.topics).filter(([, t]) => R.topicRusty(t)), q = (a, t, sub) => a[0] === "#" ? `<a href="${a}"><span>${t}<small>${sub}</small></span>${arrow}</a>` : `<button data-a="${a}"><span>${t}<small>${sub}</small></span>${arrow}</button>`;
+  return `<h1>เควสต์</h1>
+  <div style="margin-top:14px">${rankRow(S.pos.pharm, "เภสัช", g.full ? 100 : undefined)}${bar(g.full ? 1 : p.rr % 100 / 100, AREAS.pharm.color)}<p class="soft small">${g.full ? `<a class="promo" href="#/gate" style="text-decoration:none">PROMO READY</a>${p.stash ? ` ฝากไว้ ${p.stash} RR` : ""}` : `อีก ${300 - p.rr} RR ถึงด่านเลื่อนแรงค์`}</p></div>
+  ${placement()}
+  <section class="sec"><h2>สัปดาห์นี้</h2><div class="days">${weekDays}</div>
+  <div class="quests">${DB.state.live && !DB.state.live.area ? q("resume", "ทำข้อสอบต่อ", `${KIND[DB.state.live.kind]} ข้อ ${DB.state.live.i + 1} จาก ${DB.state.live.qs.length}`) : q("#/exam", "สอบเภสัช", W.pre ? "ซ้อมได้ไม่จำกัด ยังไม่นับ RR" : W.sunOpen ? "รอบวันอาทิตย์เปิดอยู่ ถึง 20:00 น." : W.freeOpen ? "รอบอิสระ 10 ข้อ ยังไม่ได้ทำ" : "ดูรอบถัดไปและประวัติ")}
+  ${lib.cards.some(c => c.area === "pharm") ? q("cards:pharm:next", "การ์ดสอบรอบถัดไป", ready === null ? "12 ใบ ราว 5 นาที" : `พร้อมสอบ ${pct(ready)}`) + (rust ? q("cards:pharm:rust", "การ์ดที่เริ่มลืม", `${rust} ใบรอทวน`) : "") : ""}
+  ${q("#/plan", "แผนรายสัปดาห์", plan.list.length ? `เน้น ${esc(plan.list.map(x => x.subject).join(", "))}` : "จัดเวลาจันทร์ถึงอาทิตย์")}${q("#/exams", "ตารางสอบ", W.exam ? `${esc(W.exam.subject)} ${W.examIn ? `อีก ${W.examIn} วัน` : "วันนี้"}` : "เพิ่มวันสอบเพื่อให้แอปเน้นวิชานั้น")}</div>
+  <p class="small soft" style="margin-top:10px">${W.paused ? "กดพักไว้ สัปดาห์นี้ไม่ต้องสอบ" : W.freeDone ? "ทำรอบอิสระแล้ว ถ้าอาทิตย์ไม่ได้สอบก็ไม่เสีย RR" : ""}</p>${W.pre ? "" : `<button class="link" data-a="pause">${W.paused ? "ยกเลิกการพัก" : "พักสัปดาห์นี้"}</button>`}</section>
+  <section class="sec"><h2>เป้าของด้านอื่น</h2><div class="quests">${AREA_IDS.filter(k => k !== "pharm").map(k => q("#/area/" + k, AREAS[k].short, esc(LADDER[k][S.checks[k].length]?.[0] || "ผ่านครบทุกเป้าแล้ว"))).join("")}</div></section>
+  ${rusty.length ? `<section class="sec"><h2>หัวข้อเริ่มลืม</h2><p class="soft small">พลาดบ่อย 2 รอบติด จะกลับมาในการ์ดและรอบหน้า</p><ul class="list">${rusty.map(([id, t]) => `<li class="row"><span>${topicName(id)}</span><span class="soft">${pct(t.ok / t.n)}</span></li>`).join("")}</ul></section>` : ""}
+  ${tips.length ? `<section class="sec"><h2>คำแนะนำของเภสัช</h2><ul class="list">${tips.filter(b => S.books[b.id] !== 3).map(bookItem).join("") || `<li class="soft">ทำครบแล้ว</li>`}</ul></section>` : ""}
+  ${st.all ? `<p class="soft small" style="margin-top:20px">ข้อที่ยังไม่เคยเจอเหลือ ${st.fresh} จาก ${st.all} ข้อ${st.weeks < 3 ? " ใกล้หมดแล้ว ขอชุดใหม่จาก Claude ได้เลย" : ` พอราว ${st.weeks} สัปดาห์`}</p>` : ""}`;
+}
+// ---------- เลือกรอบสอบ ----------
+const leftText = () => { const n = new Date(), m = R.CFG.sunHour * 60 - n.getHours() * 60 - n.getMinutes(); return m > 0 ? `เหลือ ${Math.floor(m / 60)} ชม. ${m % 60} นาที ก่อน ${R.CFG.sunHour}:00 น.` : "ปิดรับแล้ว"; };
+const roundItem = r => `<li class="row"><span>${KIND[r.kind]}<small>${D(r.day)}</small></span><span>${r.right}/${r.n} ${r.kind === "warm" || r.day < S.start ? `<span class="soft">ซ้อม</span>` : r.gate ? (r.gate.pass ? `<b class="good">ผ่าน</b>` : `<span class="soft">ยังไม่ผ่าน</span>`) : `<b class="${r.rr < 0 ? "down" : "good"}">${sign(r.rr)} RR</b>`}</span></li>`;
+function exam() {
+  const m = local.mode || (W.dow >= 5 ? "sun" : "free"), n = R.CFG.sizes[m], mix = R.mixFor(m, W), sum = mix[0] + mix[1] + mix[2], sunday = R.addDays(W.week, 6), hist = S.rounds.filter(r => r.kind === m || (W.pre && r.kind === "warm")).slice(-5).reverse();
+  const hasNew = lib.questions.some(q => q.area === "pharm" && q.term >= S.settings.term), open = m === "sun" ? W.sunOpen : W.freeOpen && !W.paused;
+  const status = W.pre ? `ซีซั่นเริ่ม ${D(S.start)} ตอนนี้ซ้อมได้ ไม่นับ RR` : m === "sun" ? (W.sunDone ? "สัปดาห์นี้สอบแล้ว" : W.dow === 6 ? leftText() : `เปิด ${D(sunday, { weekday: "long", day: "numeric", month: "short" })} ปิดรับ 20:00 น.`) : W.freeDone ? "สัปดาห์นี้สอบแล้ว รอบใหม่วันจันทร์" : W.paused ? "กดพักสัปดาห์นี้ไว้" : W.dow > 4 ? "เปิดอีกครั้งวันจันทร์" : "เลือกวันเองได้ จันทร์ถึงศุกร์ สัปดาห์ละ 1 รอบ";
+  return `${back("#/pharm", "เควสต์")}<h1>สอบเภสัช</h1><div style="height:12px"></div>${seg([["mode:free", "รอบอิสระ 10 ข้อ", m === "free"], ["mode:sun", "รอบวันอาทิตย์ 20 ข้อ", m === "sun"]])}
+  <div class="card" style="text-align:center"><div class="big">${n}<small> ข้อ</small></div><p class="soft" ${m === "sun" && W.sunOpen ? "data-left" : ""}>${status}</p><div class="gap">${W.pre ? btn("start:warm", "ซ้อม 10 ข้อ →", "", "go") : `<button class="go" data-a="start:${m}" ${open ? "" : "disabled"}>เริ่มสอบ →</button>`}</div></div>
+  <section class="sec"><h2>รอบนี้ออกอะไร</h2>${hasNew ? `<div class="mix">${["--new", "--mid", "--old"].map((c, i) => mix[i] ? `<i style="--c:var(${c});flex:${mix[i]}"></i>` : "").join("")}</div><div class="key">${[["--new", W.examWeek ? W.exam.subject : "เรื่องใหม่"], ["--mid", "เทอมนี้ที่เรียนแล้ว"], ["--old", "เทอมก่อน"]].map(([c, t], i) => mix[i] ? `<span style="--c:var(${c})">${esc(t)} ${Math.round(mix[i] / sum * 100)}%</span>` : "").join("")}</div>` : `<p class="small soft">${lib.questions.length ? "ตอนนี้มีแค่เนื้อหาเทอมก่อน พอนำเข้าชุดของเทอมนี้ แอปจะแบ่งสัดส่วนให้เอง" : "ยังไม่มีข้อสอบในเครื่อง"}</p>`}</section>
+  <section class="sec"><details><summary>ตาราง RR ของรอบ ${n} ข้อ</summary><table><tr><th>ถูก</th><th>RR</th></tr>${[...Array(n + 1)].map((_, i) => n - i).map(k => { const v = R.rrOf(k, n); return `<tr><td>${k}</td><td class="${v < 0 ? "down" : "good"}">${sign(v)}</td></tr>`; }).join("")}</table></details></section>
+  <section class="sec"><h2>ประวัติ${m === "sun" ? "รอบวันอาทิตย์" : "รอบอิสระ"}</h2>${hist.length ? `<ul class="list">${hist.map(roundItem).join("")}</ul>` : `<p class="soft small">ยังไม่มีรอบ</p>`}</section>`;
+}
+// ---------- ด่านเลื่อนแรงค์ ----------
+function gate() {
+  const p = S.pharm, g = W.gate, t = Math.min(8, p.tier + 1), rule = R.ruleAt(W.day), need = p.tier >= 2 ? rule.gatePassHigh : rule.gatePass, sun = S.rounds.filter(r => r.kind === "sun" && r.day >= S.start).length, rust = R.rustyCards(S, lib, W.day).length, li = (ok, a, b, st) => `<li class="${ok ? "ok" : ""}"><span>${a}<small>${b}</small></span><em>${ok ? "✓ สำเร็จแล้ว" : st || "ยังไม่ครบ"}</em></li>`;
+  if (p.tier >= 8) return `${back("#/pharm", "เควสต์")}<h1>ถึง ${TIERS[8]} แล้ว</h1><p class="soft">ไม่มีด่านถัดไป</p>`;
+  return `${back("#/pharm", "เควสต์")}<h2 style="text-align:center">ด่านเลื่อนแรงค์ เภสัช</h2>
+  <div class="pg"><div>${gem(p.tier)}<b class="rk">${TIERS[p.tier]} III</b><small>${g.full ? "RR เต็มแล้ว" : "ตอนนี้"}</small></div>${gateCrest(p.tier, t)}<div>${gem(t)}<b class="rk">${TIERS[t]} I</b><small>เป้าหมาย</small></div></div>
+  <div style="text-align:center">${g.full ? `<span class="promo">PROMO READY</span>` : ""}<h1 class="trial">PROMOTION TRIAL</h1><p><b>ด่านเลื่อนขึ้น ${TIERS[t]} I</b></p><p class="soft small">${g.full ? `100 / 100 RR${W.gateOpen ? " · เข้าสอบได้แล้ว" : ""}` : `อีก ${300 - p.rr} RR ถึงด่าน`}</p></div>
+  <ul class="miss">${li(g.full, "สะสม RR ให้เต็มขั้น III", g.full ? `ครบแล้ว${p.stash ? ` และฝากไว้อีก ${p.stash} RR` : ""}` : `ตอนนี้ ${p.rr} จาก 300 RR ของแรงค์นี้`)}${li(g.ok, "4 วันอาทิตย์ล่าสุดถูก 60% ขึ้นไป", sun ? `ตอนนี้ ${pct(g.avg)}` : "ยังไม่มีรอบวันอาทิตย์")}${li(false, `สอบด่าน ถูก ${need} จาก 20 ข้อ`, "ข้อเก่าต้องถูก 7 จาก 10", W.gateOpen ? "● พร้อมเข้าสอบ" : W.gateTried ? "รอวันจันทร์" : "ยังล็อกอยู่")}</ul>
+  <div class="gap"><button class="go" data-a="start:gate" ${W.gateOpen ? "" : "disabled"}>เริ่มด่านเลื่อนแรงค์ →</button></div><p class="soft small" style="text-align:center;margin-top:10px">${W.gateTried ? "สัปดาห์นี้ลองแล้ว ลองใหม่ได้วันจันทร์" : "ไม่ผ่านก็ไม่เสีย RR"}</p>${rust ? `<p class="soft small" style="text-align:center;margin-top:8px">แนะนำก่อนเข้า: <button class="link" data-a="cards:pharm:rust">เคลียร์การ์ดที่เริ่มลืม ${rust} ใบ</button></p>` : ""}`;
+}
+const ICON = { lock: "M6 11h12v9H6zM9 11V8a3 3 0 016 0v3", open: "M6 11h12v9H6zM9 11V8a3 3 0 015.500-1.500", edit: "M5 19l1-4L16 5l3 3L9 18zM14 7l3 3", del: "M6 7h12M10 7V5h4v2M8 7l1 12h6l1-12" };
+const ic = (a, k, label, on) => `<button data-a="${a}" aria-label="${label}" title="${label}" ${on === undefined ? "" : `aria-pressed="${on}"`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICON[k]}"/></svg></button>`;
+function plan() {
+  const saved = S.weeks[W.week], w = local.week ||= { tab: saved ? "mine" : "ai", edit: null }, mine = w.tab === "mine", B = mine ? R.weekPlan(S, lib, W.day) : R.suggestWeek(S, lib, W.day);
+  const form = (b, d) => `<form data-f="block" data-k="${b?.id || ""}|${d}"><label>ทำอะไร<input name="text" required maxlength="120" value="${esc(b?.text || "")}"></label><div class="two"><label>เวลา<input name="at" type="time" required value="${esc(b?.at || "20:00")}"></label><label>กี่นาที<input name="min" type="number" min="5" max="600" step="5" required value="${+b?.min || 30}"></label></div><div class="two"><button type="button" data-a="wkEdit:">ยกเลิก</button><button class="go" style="min-height:48px;font-size:16px">บันทึก</button></div></form>`;
+  const p = R.planOf(S, lib, W.day), on = new Set(local.draft || p.list.map(x => x.subject));
+  return `${back("#/pharm", "เควสต์")}<h1>แผนรายสัปดาห์</h1><p class="soft small" style="margin-bottom:12px">${mine ? (saved ? "แผนที่แก้เอง ต้นฉบับยังอยู่ในแท็บแนะนำ" : "ยังไม่ได้แก้ เริ่มจากแผนแนะนำ") : "แอปจัดให้จากวันสอบ จุดอ่อน และเรื่องที่ไม่ได้ทวนนาน"}</p>${seg([["wkTab:ai", "แนะนำ", !mine], ["wkTab:mine", "แผนที่แก้", mine]])}
+  ${DAYS.map((_, i) => { const day = R.addDays(W.week, i), L = B.filter(b => b.dow === i); return `<div class="day"><div class="row"><b class="${i === W.dow ? "gold" : ""}">${D(day, { weekday: "long", day: "numeric", month: "short" })}</b><span class="soft small">${L.length ? L.reduce((a, b) => a + +b.min, 0) + " นาที" : ""}</span></div>
+  ${L.map(b => mine && w.edit === b.id ? form(b, i) : `<div class="blk"><time>${esc(b.at)}</time><span>${esc(b.text)}<small>${+b.min} นาที${b.lock ? " · ล็อกไว้" : ""}</small></span>${mine ? `<span class="ic">${ic("wkLock:" + b.id, b.lock ? "lock" : "open", b.lock ? "ปลดล็อก" : "ล็อก", !!b.lock)}${b.lock ? "" : ic("wkEdit:" + b.id, "edit", "แก้ไข") + ic("wkDel:" + b.id, "del", "ลบ")}</span>` : "<span></span>"}</div>`).join("")}${mine ? (w.edit === "+" + i ? form(null, i) : `<button class="link" data-a="wkEdit:+${i}">+ เพิ่มเวลา</button>`) : ""}</div>`; }).join("")}
+  <div class="gap">${mine ? (saved ? btn("wkReset", "เริ่มใหม่จากแผนแนะนำ", "บล็อกที่ล็อกไว้จะยังอยู่") : "") : btn("wkTab:mine", saved ? "กลับไปแผนที่แก้" : "แก้แผนนี้", "", "go")}</div>
+  <section class="sec"><h2>วิชาที่เน้นในข้อสอบ</h2><p class="soft small">เลือกได้ไม่เกิน 3 วิชา มีผลกับข้อสอบและการ์ด</p>
+  ${p.all.length ? `<ul class="list">${p.all.map(x => `<li class="row"><span><b>${esc(x.subject)}</b><small>${esc(x.why)}</small></span><button data-a="pick:${esc(x.subject)}" aria-pressed="${on.has(x.subject)}" ${on.has(x.subject) ? `class="gold"` : ""}>${on.has(x.subject) ? "เลือกแล้ว" : "เลือก"}</button></li>`).join("")}</ul><div class="gap">${btn("savePlan", "ใช้วิชาที่เลือก")}</div>` : `<div class="note">ยังไม่มีเนื้อหาของเทอมนี้ พอนำเข้าแล้ววิชาจะขึ้นที่นี่ ส่วนเทอมก่อนถูกแบ่งไว้ทวนให้อัตโนมัติ</div>`}</section>`;
+}
+async function saveWeek(f) { await log("week", { week: W.week, blocks: f(R.weekPlan(S, lib, W.day).map(b => ({ ...b }))) }); local.week = { tab: "mine", edit: null }; render(); }
+function exams() {
+  const list = Object.values(S.exams).sort((a, b) => a.day < b.day ? -1 : 1), names = [...new Set([...Object.keys(lib.subjects), "PHR313", "PHR335", "PHR354", "PHR355", "PHR356", "PHR373", "PHR374", "PHR391"])];
+  return `${back("#/pharm", "เควสต์")}<h1>ตารางสอบ</h1><p class="soft">7 วันก่อนสอบ แอปจะให้วิชานั้น 70% ขึ้นไป</p>
+  ${list.length ? `<ul class="list">${list.map(x => `<li class="row"><span><b>${esc(x.subject)}</b><small>${D(x.day, { weekday: "long", day: "numeric", month: "long" })}${x.day < W.day ? " · สอบแล้ว" : ""}</small></span><button data-a="examDel:${esc(x.id)}">ลบ</button></li>`).join("")}</ul>` : ""}
+  <form data-f="exam"><label>วิชา<input name="subject" list="subs" required maxlength="40" autocomplete="off"></label><datalist id="subs">${names.map(n => `<option value="${esc(n)}">`).join("")}</datalist><label>วันสอบ<input name="day" type="date" min="${W.day}" required></label><button class="go">เพิ่มวันสอบ</button></form>`;
+}
+
+// ---------- ทำข้อสอบ ----------
+async function start(kind) {
+  if (DB.state.live && !DB.state.live.area) return go("#/play");
+  await keepDrill();
+  const qs = R.buildRound(kind, S, lib);
+  if (!qs) return say(`ต้องมีข้อสอบอย่างน้อย ${R.CFG.sizes[kind]} ข้อ นำเข้าชุดใหม่ก่อน`);
+  await DB.setLive({ kind, day: W.day, at: Date.now(), qs, i: 0, ans: [], pick: null });
+  go("#/play");
+}
+// รอบฝึกที่ค้างอยู่: เก็บข้อที่ตอบไปแล้วเป็นสถิติ แล้วปิดรอบ
+async function keepDrill() { const L = DB.state.live; if (!L?.area) return; await DB.setLive(null); if (L.ans.length) await log("drill", { area: L.area, vocab: 0, day: L.day, qs: L.ans.map(a => [a[0], a[1]]) }); }
+// ฝึกด้านอื่น: vocab = จำนวนคำที่จะสุ่มทดสอบ
+async function startDrill(area, vocab = 0) {
+  const L = DB.state.live;
+  if (L && !L.area) { go("#/play"); return say("มีรอบเภสัชค้างอยู่ ทำให้จบก่อน"); }
+  const qs = R.buildDrill(area, S, lib, +vocab);
+  if (!qs) return say("ข้อสอบในเครื่องยังไม่พอ นำเข้าชุดใหม่ก่อน");
+  await keepDrill();
+  await DB.setLive({ kind: +vocab ? "vocab" : "drill", area, vocab: +vocab, day: W.day, at: Date.now(), qs, i: 0, ans: [], pick: null });
+  go("#/play"); render();
+}
+function drillResult() {
+  const d = S.drills.at(-1), miss = d.qs.filter(q => !q[1]), pass = d.vocab && R.vocabPassed(d);
+  return `<div class="top"><span>${d.vocab ? KIND.vocab : KIND.drill} · ${AREAS[d.area].short}</span><span>${D(d.day)}</span></div><div class="res"><div class="big">${d.right}<small>/${d.n}</small></div>
+  <p class="delta ${pass ? "good" : "soft"}">${d.vocab ? (pass ? "ผ่านเกณฑ์ 80%" : `เกณฑ์คือ ${Math.ceil(d.n * R.CFG.vocabPass)} ข้อ ลองใหม่ได้เสมอ`) : "รอบฝึก ไม่นับ RR"}</p>${pass ? `<p class="soft">กดผ่านเป้าได้ในหน้า${AREAS[d.area].short}</p>` : ""}</div>
+  <section class="sec"><h2>${miss.length ? `ข้อที่พลาด ${miss.length} ข้อ` : "ไม่มีข้อที่พลาด"}</h2>${miss.map(q => missItem(q[0])).join("")}</section>
+  <div class="foot">${btn("drill:" + d.area, "ฝึกอีก 10 ข้อ")}${btn("closeRes:" + d.area, `กลับหน้า${AREAS[d.area].short}`, "", "go")}</div>`;
+}
+const missItem = id => { const x = lib.byId[id]; return x ? `<details><summary style="font-family:var(--body);font-weight:400">${esc(x.text)}</summary><p><b class="good">${esc(x.ans)}</b><br>${esc(x.why)}<br><span class="soft small">${esc(x.src)}</span></p></details>` : ""; };
+function play() {
+  const L = DB.state.live; if (!L) return local.result ? (local.result.drill ? drillResult() : result()) : (location.replace("#/pharm"), "");
+  const q = L.qs[L.i], x = lib.byId[q.id];
+  if (!x) return `<h1>เปิดรอบนี้ต่อไม่ได้</h1><p>ชุดข้อสอบของรอบนี้ถูกถอนออก RR ไม่เปลี่ยน</p><div class="gap">${btn("dropLive:" + (L.area || ""), "ปิดรอบนี้", "", "go")}</div>`;
+  const done = L.pick !== null, ok = done && q.opts[L.pick] === x.ans, n = L.qs.length, hit = L.ans.filter(a => a[1]).length, rest = n - L.ans.length, rr = v => `<b class="${v < 0 ? "down" : ""}">${sign(v)}</b>`;
+  const fore = L.kind === "free" || L.kind === "sun" ? `<div class="fore"><span>ถูกแล้ว ${hit} ข้อ</span><span>คาดการณ์ ${rest ? `${rr(R.rrOf(hit, n))} ถึง ${rr(R.rrOf(hit + rest, n))}` : rr(R.rrOf(hit, n))} RR</span></div>` : L.kind === "gate" ? `<div class="fore"><span>ถูกแล้ว ${hit} ข้อ</span><span>ต้องได้ ${S.pharm.tier >= 2 ? 15 : 14} ข้อ</span></div>` : "";
+  return `<div class="top"><span>${KIND[L.kind]}${L.area ? " · " + AREAS[L.area].short : ""}</span><span>ข้อ ${L.i + 1}/${L.qs.length}</span></div>
+  <div class="qbar">${L.qs.map((_, i) => `<i class="${i < L.ans.length ? (L.ans[i][1] ? "y" : "n") : i === L.i ? "c" : ""}"></i>`).join("")}</div>
+  <p class="soft small" style="margin-bottom:8px">${q.age === "old" ? `<span class="tag">${L.area ? "เคยเจอแล้ว" : "ทบทวนเนื้อหาเก่า • Spaced Repetition"}</span> ` : ""}${topicName(x.topic)}</p><h1 class="q" style="font-family:var(--body);font-weight:600">${esc(x.text)}</h1>
+  <div class="opts">${q.opts.map((o, i) => `<button class="opt ${done ? (o === x.ans ? "right" : i === L.pick ? "bad" : "dim") : ""}" data-a="ans:${i}" ${done ? "disabled" : ""}>${done && o === x.ans ? "<b>คำตอบ</b>" : done && i === L.pick ? "<b>ที่คุณเลือก</b>" : ""}${esc(o)}</button>`).join("")}</div>
+  ${done ? `<div id="why"><h2 class="${ok ? "good" : "down"}">${ok ? "ถูก" : "ยังไม่ใช่"}</h2><p>${esc(x.why)}</p><p class="soft small" style="margin-top:6px">${esc(x.src)}</p></div>
+  <div class="foot">${fore}${btn("next", L.i + 1 < L.qs.length ? "ข้อต่อไป" : "ดูผล", "", "go")}<button class="link" data-a="flag:${esc(x.id)}">${S.flags[x.id] ? "ยกเลิกการแจ้งข้อนี้" : "ข้อนี้น่าสงสัย ไม่ต้องออกอีก"}</button></div>`
+    : `<div class="foot">${fore}<button class="link" data-a="leave">พักไว้ก่อน กลับมาทำต่อได้</button>${L.area ? `<button class="link" data-a="dropLive:${L.area}">เลิกรอบนี้ ไม่บันทึก</button>` : ""}</div>`}`;
+}
+async function answer(i) {
+  const L = DB.state.live; if (!L || L.pick !== null) return;
+  const q = L.qs[L.i], x = lib.byId[q.id];
+  await DB.setLive({ ...L, pick: i, ans: [...L.ans, [q.id, q.opts[i] === x.ans ? 1 : 0, q.age, x.topic, x.subject]] });
+  render(); $("#why")?.scrollIntoView({ block: "nearest" }); $("[data-a=next]")?.focus({ preventScroll: true });
+}
+async function next() {
+  const L = DB.state.live; if (!L || L.pick === null) return;
+  if (L.i + 1 < L.qs.length) { await DB.setLive({ ...L, i: L.i + 1, pick: null }); render(); return scrollTo(0, 0); }
+  local.result = { drill: !!L.area };
+  await DB.setLive(null);
+  if (L.area) { await log("drill", { area: L.area, vocab: L.vocab, day: L.day, sec: Math.round((Date.now() - L.at) / 1000), qs: L.ans.map(a => [a[0], a[1]]) }); render(); return scrollTo(0, 0); }
+  await log("round", { kind: L.kind, day: L.day, sec: Math.round((Date.now() - L.at) / 1000), qs: L.ans });
+  render(); scrollTo(0, 0);
+}
+function result() {
+  const r = S.rounds.at(-1), neu = r.qs.filter(q => q[2] === "new"), old = r.qs.filter(q => q[2] === "old"), miss = r.qs.filter(q => !q[1]), c = a => a.filter(q => q[1]).length, counts = r.kind !== "warm" && r.day >= S.start;
+  const line = !counts ? `<p class="delta soft">รอบซ้อม ไม่นับ RR</p>` : r.gate ? `<p class="delta ${r.gate.pass ? "good" : "gold"}">${r.gate.pass ? `ผ่านด่าน ขึ้น ${TIERS[r.to.tier]}` : "ยังไม่ผ่าน RR อยู่ครบ"}</p><p class="soft">ต้องถูกรวม ${r.gate.need} ข้อ และของเก่า ${r.gate.needOld} จาก ${r.gate.old} ข้อ${r.gate.pass ? "" : "<br>ลองใหม่ได้วันจันทร์"}</p>`
+    : `<p class="delta ${r.rr < 0 ? "down" : "good"}">${sign(r.rr)} RR</p>${r.right === r.n ? `<p class="gold">ถูกครบ ได้โบนัส</p>` : r.rr < 0 ? `<p class="soft">ขาดครึ่งไป ${-r.rr} ข้อ รอบหน้าเอาคืนได้</p>` : ""}`;
+  return `<div class="top"><span>${KIND[r.kind]}</span><span>${D(r.day)}</span></div><div class="res"><div class="big">${r.right}<small>/${r.n}</small></div>${line}</div>
+  ${counts && W.gate.full ? `<div class="card" style="text-align:center"><span class="promo">PROMO READY</span><p>RR ของเภสัชเต็มแล้ว</p><div class="gap"><a class="btn" href="#/gate">ดูด่านเลื่อนแรงค์ →</a></div></div>` : ""}
+  ${counts ? `<div style="margin-top:22px">${rankRow(S.pos.pharm, "เภสัช", W.gate.full ? 100 : undefined)}${bar(W.gate.full ? 1 : S.pharm.rr % 100 / 100, AREAS.pharm.color)}</div>` : ""}
+  <section class="sec">${[["เรื่องใหม่", neu, "var(--new)"], ["ของเก่า", old, "var(--old)"]].filter(x => x[1].length).map(([t, a, col]) => `<div class="row"><span>${t}</span><span>${c(a)}/${a.length}</span></div>${bar(c(a) / a.length, col)}`).join("")}</section>
+  <section class="sec"><h2>${miss.length ? `ข้อที่พลาด ${miss.length} ข้อ` : "ไม่มีข้อที่พลาด"}</h2>${miss.map(q => missItem(q[0])).join("")}</section>
+  <div class="foot">${lib.cards.length && miss.length ? btn("cards:pharm:rust", "ทวนการ์ดที่เริ่มลืม") : ""}${btn("closeRes", "กลับหน้าเควสต์", "", "go")}</div>`;
+}
+
+// ---------- การ์ด ----------
+function startCards(area = "pharm", deck = "next") {
+  let list = R.pickCards(S, lib, Date.now(), 12, Math.random, area, deck);
+  if (!list.length && deck === "rust") { say("ไม่มีการ์ดที่เริ่มลืมแล้ว"); if (local.cards) return; deck = "next"; list = R.pickCards(S, lib, Date.now(), 12, Math.random, area); } if (!list.length) return say("ยังไม่มีการ์ดในเครื่อง นำเข้าไฟล์ก่อน");
+  local.cards = { area, deck, list, i: 0, open: false, res: [] }; local.result = null; go("#/cards");
+}
+function cards() {
+  const C = local.cards; if (!C) { location.replace("#/pharm"); return ""; }
+  if (C.i >= C.list.length) { const ok = C.res.filter(r => r[1]).length; return `<div class="res" style="margin:auto 0"><h1>ทวนครบ ${C.list.length} ใบ</h1><p class="soft">จำได้ ${ok} ใบ ที่เหลือจะกลับมาให้ทวนอีก</p></div><div class="foot">${btn("closeCards", "เสร็จแล้ว", "", "go")}${btn("cards:" + C.area, "ทวนอีกชุด")}</div>`; }
+  const c = C.list[C.i];
+  const rust = R.rustyCards(S, lib, W.day, C.area).length;
+  return `${rust || C.deck === "rust" ? seg([[`cards:${C.area}:next`, C.area === "pharm" ? "สอบรอบถัดไป" : "ชุดถัดไป", C.deck !== "rust"], [`cards:${C.area}:rust`, `เริ่มลืม (${rust})`, C.deck === "rust"]]) : ""}<div class="top"><span>${topicName(c.topic)}</span><span>${C.i + 1}/${C.list.length}</span></div><button class="flip ${C.open ? "on" : ""}" data-a="flip">${C.open ? `<small>${esc(c.front)}</small>` : ""}<p>${esc(C.open ? c.back : c.front)}</p><small>${C.open ? esc(c.src) + "<br>ปัดซ้าย ลืมแล้ว · ปัดขวา จำได้" : "ลองตอบในใจ แล้วแตะเพื่อพลิก"}</small></button>
+  <div class="foot" style="margin-top:0">${C.open ? `<div class="two">${btn("card:0", "ลืมแล้ว")}${btn("card:1", "จำได้", "", "go")}</div>` : btn("flip", "ดูคำตอบ", "", "go")}<button class="link" data-a="closeCards">พอแค่นี้</button></div>`;
+}
+async function saveCards() { const C = local.cards; if (C?.res.length && !C.saved) { C.saved = true; await log("cards", { day: W.day, res: C.res, ...(C.area === "pharm" ? {} : { area: C.area }) }); } }
+
+// ---------- ด้านอื่น ----------
+function practice(k, vg) {
+  const q = lib.questions.filter(x => x.area === k), c = lib.cards.filter(x => x.area === k), L = DB.state.live, d = S.drills.filter(x => x.area === k).slice(-4).reverse(), known = c.filter(x => S.cards[x.id]?.box >= 2).length;
+  if (!q.length && !c.length) return "";
+  return `<section class="sec"><h2>ฝึก</h2><p class="soft small">ฝึกกี่รอบก็ได้ ไม่นับ RR${c.length ? ` · การ์ดที่จำได้แล้ว ${known}/${c.length}` : ""}</p><div class="gap">
+  ${L?.area === k ? btn("resume", "ทำต่อ", `${KIND[L.kind]} ข้อ ${L.i + 1} จาก ${L.qs.length}`) : ""}${c.length ? btn("cards:" + k, "ทวนการ์ด 12 ใบ") : ""}${q.length >= R.CFG.drill ? btn("drill:" + k, "ทำโจทย์ 10 ข้อ") : ""}
+  ${vg && q.length >= vg ? btn(`drill:${k}:${vg}`, `สุ่มทดสอบ ${Math.min(R.CFG.vocab, vg)} คำ`, `จาก ${vg} คำแรก ผ่านที่ 80%`) : ""}</div>
+  ${d.length ? `<ul class="list">${d.map(x => `<li class="row"><span>${x.vocab ? KIND.vocab : KIND.drill}<small>${D(x.day)}</small></span><span>${x.right}/${x.n}${x.vocab && R.vocabPassed(x) ? ` <b class="good">ผ่าน</b>` : ""}</span></li>`).join("")}</ul>` : ""}</section>`;
+}
+function area(k) {
+  const A = AREAS[k]; if (!A || A.quiz) { location.replace("#/"); return ""; }
+  const n = S.checks[k].length, L = LADDER[k], cur = L[n], from = Math.max(0, Math.min(L.length - 3, Math.floor(n / 3) * 3)), M = S.measures.filter(m => m.area === k), books = lib.books.filter(b => b.area === k), tips = books.filter(b => b.author === "-" && S.books[b.id] !== 3), book = books.find(b => b.author !== "-" && S.books[b.id] !== 3), read = books.filter(b => S.books[b.id] === 3);
+  const vg = R.vocabGoal(S, k), vt = vg ? S.drills.filter(d => d.area === k && d.vocab && d.t > (S.checks[k].at(-1)?.t || 0) && R.vocabPassed(d)).at(-1) : null, proof = vt && /^รู้คำ/.test(cur?.[0] || "") ? `สุ่มทดสอบในแอป ${vt.right}/${vt.n} (${D(vt.day)})` : "";
+  return `${back("#/pharm", "เควสต์")}<div style="--c:${A.color}">${rankRow(S.pos[k], `${A.name} · ${S.credits[k]} หน่วยกิต`, 0).replace(/<div class="rr">.*?<\/div>/, "")}
+  <section class="sec"><h2>${n >= L.length ? "ผ่านเป้าที่วางไว้ครบแล้ว" : from >= 24 ? `ช่วงสุดท้ายของ ${TIERS[8]}` : `เส้นทางสู่ ${TIERS[Math.floor(from / 3) + 1]}`}</h2><ol class="path">${L.slice(from, from + 3).map(([t, how], i) => { const x = from + i, done = S.checks[k][x]; return `<li class="${x < n ? "ok" : x === n ? "cur" : ""} ${i === 2 ? "gate" : ""}"><b>${i === 2 ? "ด่าน: " : ""}${esc(t)}</b><small>${done ? `ผ่าน ${D(done.day)}${done.note ? ` · ${esc(done.note)}` : ""}` : esc(how)}</small></li>`; }).join("")}</ol>
+  ${cur ? `<form data-f="check" data-k="${k}"><label>หลักฐานหรือตัวเลขที่ได้<input name="note" maxlength="200" required value="${esc(proof)}" placeholder="เช่น ค่าที่วัด วันที่ หรือลิงก์คลิป"></label><button class="go">ผ่านเป้า “${esc(cur[0])}”</button></form>` : `<div class="note">ถึง ${TIERS[8]} 3 แล้ว ครบทุกเป้าของด้านนี้</div>`}
+  ${n ? `<button class="link" data-a="undoCheck:${k}">กดผิด ย้อนเป้าล่าสุด</button>` : ""}</section>
+  ${practice(k, vg)}
+  <section class="sec"><h2>บันทึกค่าที่วัดได้</h2><form data-f="measure" data-k="${k}"><label>วัดอะไร<select name="label">${A.measure.map(m => `<option>${esc(m)}</option>`).join("")}</select></label><label>ค่า<input name="value" type="number" step="any" inputmode="decimal" required></label><button>บันทึก</button></form>
+  ${M.length ? A.measure.filter(l => M.some(m => m.label === l)).map(l => { const v = M.filter(m => m.label === l), a = v[0], b = v.at(-1); return `<ul class="list"><li class="row"><span>${esc(l)}<small>${v.length > 1 ? `วันแรก ${a.value} (${D(a.day)})` : D(a.day)}</small></span><b>${b.value}${v.length > 1 ? ` <span class="soft">(${sign(+(b.value - a.value).toFixed(1))})</span>` : ""}</b></li></ul>`; }).join("") : ""}</section>
+  ${books.length ? `<section class="sec"><h2>แนะนำสำหรับจุดอ่อน</h2>${book || tips.length ? `<ul class="list">${tips.map(bookItem).join("")}${book ? bookItem(book) : ""}</ul>` : `<p class="soft small">วัดผลครบทุกเล่มแล้ว ขอเล่มใหม่จาก Claude ได้</p>`}${read.length ? `<details><summary>เล่มที่วัดผลแล้ว ${read.length}</summary><ul class="list">${read.map(bookItem).join("")}</ul></details>` : ""}</section>` : ""}</div>`;
+}
+const BOOK = ["ยังไม่เริ่ม", "กำลังอ่าน", "พร้อมวัดผล", "วัดผลแล้ว"];
+const bookItem = b => `<li><b>${esc(b.title)}</b><small>${b.author === "-" ? "" : esc(b.author)}${b.chapters ? " · " + esc(b.chapters) : ""}<br>${esc(b.why)}<br>วัดผล: ${esc(b.measure)}</small><button style="margin-top:8px" data-a="book:${esc(b.id)}">${BOOK[S.books[b.id] || 0]}</button></li>`;
+
+// ---------- พัฒนาการ ----------
+const series = pick => { const by = {}; for (const h of S.hist) by[R.dayOf(h.t)] = pick(h); const start = S.hist.length ? R.dayOf(S.hist[0].t) : S.start; const a = [[R.addDays(start, -1), 0], ...Object.entries(by).sort((x, y) => x[0] < y[0] ? -1 : 1)]; if (a.at(-1)[0] < W.day) a.push([W.day, a.at(-1)[1]]); return a; };
+const pathOf = (a, X, Y) => a.map((p, i) => i ? `H${X(p[0])}V${Y(p[1])}` : `M${X(p[0])} ${Y(p[1])}`).join("");
+let chartData = null;
+function mainChart() {
+  const a = series(h => h.overall), t0 = a[0][0], span = Math.max(1, R.diffDays(t0, a.at(-1)[0])), top = Math.max(100, Math.ceil(Math.max(...a.map(p => p[1])) / 100) * 100), w = 350, h = 200, l = 46, b = 24;
+  const X = d => +(l + R.diffDays(t0, d) / span * (w - l - 8)).toFixed(1), Y = v => +(24 + (1 - v / top) * (h - b - 24)).toFixed(1), gap = Math.ceil(top / 400) * 100;
+  chartData = { a, X, Y, w };
+  let g = ""; for (let v = 0; v <= top; v += gap) g += `<path d="M0 ${Y(v)}H${w}" stroke="var(--line)"/><text x="0" y="${+(Y(v) - 7).toFixed(1)}">${R.rankName(v)}</text>`;
+  return `<figure class="chart" data-chart><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="กราฟแรงค์รวม ล่าสุด ${R.rankName(S.overall)}">${g}<path d="${pathOf(a, X, Y)}" fill="none" stroke="var(--gold)" stroke-width="2.5" stroke-linejoin="round"/><circle cx="${X(a.at(-1)[0])}" cy="${Y(a.at(-1)[1])}" r="5" fill="var(--gold)"/><g data-cur></g><text x="${l}" y="${h - 4}">${D(t0)}</text><text x="${w}" y="${h - 4}" text-anchor="end">${D(a.at(-1)[0])}</text></svg></figure>`;
+}
+function progress() {
+  const old28 = R.accuracy(S.rounds.filter(r => R.diffDays(r.day, W.day) <= 28), "old"), T = Object.entries(S.topics).sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n);
+  const c = local.credits ||= { ...S.credits }, sum = AREA_IDS.reduce((a, k) => a + c[k], 0), same = AREA_IDS.every(k => c[k] === S.credits[k]);
+  return `<h1>จัดอันดับ</h1><div style="height:12px"></div>${seg([["#/progress", "ภาพรวม", true], ["#/coach", "วิเคราะห์รายเดือน", false]])}
+  ${rankRow(S.overall, "แรงค์รวม")}${bar(S.overall % 100 / 100)}<p><a href="#/ranks">ดูตราครบ 9 ขั้น</a></p>
+  ${S.hist.length ? mainChart() + `<details style="margin-top:10px"><summary>ดูเป็นตาราง</summary><table><tr><th>วันที่</th><th>แรงค์รวม</th></tr>${series(h => h.overall).slice(1).slice(-20).reverse().map(([d, v]) => `<tr><td>${D(d)}</td><td>${R.rankName(v)} · ${Math.floor(v % 100)} RR</td></tr>`).join("")}</table></details>` : `<p class="soft small">กราฟจะขึ้นหลังสอบรอบแรกหรือผ่านเป้าแรก</p>`}
+  <section class="sec"><div class="row"><h2>6 ด้าน</h2><span class="soft small">หน่วยกิต</span></div>
+  ${AREA_IDS.map(k => { const r = R.rankAt(S.pos[k]), full = k === "pharm" && W.gate.full; return `<div class="arow">${gem(r.tier, r.step)}<a href="#/${k === "pharm" ? "pharm" : "area/" + k}">${AREAS[k].name}<small>${R.rankName(S.pos[k])}${k === "pharm" ? ` · ${full ? 100 : r.rr} RR` : ""}</small>${bar(k === "pharm" ? (full ? 1 : r.rr / 100) : S.checks[k].length % 3 / 3, AREAS[k].color)}</a><div class="cr"><button data-a="cr:${k}:-1" aria-label="ลด${AREAS[k].name}" ${c[k] <= 1 ? "disabled" : ""}>−</button><output>${c[k]}</output><button data-a="cr:${k}:1" aria-label="เพิ่ม${AREAS[k].name}" ${c[k] >= 6 ? "disabled" : ""}>+</button></div></div>`; }).join("")}
+  <p style="margin-top:12px" class="small ${sum === CREDIT_SUM ? "soft" : "down"}">รวม ${sum} หน่วยกิต${sum === CREDIT_SUM ? "" : sum > CREDIT_SUM ? ` ต้องลดอีก ${sum - CREDIT_SUM}` : ` ต้องเพิ่มอีก ${CREDIT_SUM - sum}`}</p>
+  ${same ? "" : `<div class="gap"><button class="go" data-a="saveCredits" ${sum !== CREDIT_SUM ? "disabled" : ""}>ใช้หน่วยกิตนี้</button></div>`}
+  <div class="chips" style="margin-top:12px">${Object.entries(CREDIT_PRESETS).map(([n, v]) => `<button data-a="preset:${n}">${n === "ปกติ" ? `รีเซ็ต ${AREA_IDS.map(k => v[k]).join("/")}` : n}</button>`).join("")}</div>
+  <p class="soft small" style="margin-top:10px">ค่าใหม่มีผลกับ RR ที่ได้หลังจากนี้ แรงค์ที่ได้มาแล้วไม่ลด</p></section>
+  <section class="sec"><h2>ความจำของเก่า</h2>${old28.n ? `<div class="big" style="font-size:52px">${pct(old28.p)}</div><p class="soft small">ถูก ${old28.ok} จาก ${old28.n} ข้อใน 4 สัปดาห์ล่าสุด คลาดเคลื่อนได้ราว ±${Math.round(old28.pm * 100)} จุด</p>` : `<p class="soft small">ยังไม่มีข้อของเก่าใน 4 สัปดาห์นี้</p>`}</section>
+  ${firstVsNow()}
+  ${T.length ? `<section class="sec"><details><summary>เภสัชแต่ละหัวข้อ (${T.length})</summary><p class="soft small">เรียงจากที่ควรทวนก่อน</p>${T.map(([id, t]) => `<div class="row" style="margin-top:14px"><span>${topicName(id)}${R.topicRusty(t) ? ` <span class="gold small">เริ่มลืม</span>` : ""}</span><span>${t.ok}/${t.n}</span></div>${bar(t.ok / t.n, AREAS.pharm.color)}`).join("")}</details></section>` : ""}
+  ${W.pre ? "" : `<div class="gap" style="margin-top:24px"><a class="btn" href="#/act/${R.actOf(S, W.day)}">การ์ดสรุปแอคนี้</a></div>`}`;
+}
+function firstVsNow() {
+  const by = {}; for (const m of S.measures) (by[m.area + "|" + m.label] ||= []).push(m);
+  const rows = Object.values(by).filter(v => v.length > 1);
+  return rows.length ? `<section class="sec"><h2>วันแรกเทียบวันนี้</h2><table><tr><th>ค่าที่วัด</th><th>วันแรก</th><th>ล่าสุด</th></tr>${rows.map(v => `<tr><td>${esc(v[0].label)}</td><td>${v[0].value}</td><td>${v.at(-1).value}</td></tr>`).join("")}</table></section>` : "";
+}
+function act(n) {
+  const now = R.actOf(S, W.day), i = Math.max(0, Math.min(now, parseInt(n) || 0)), x = R.actSummary(S, i), up = AREA_IDS.map(k => ({ k, gain: x.b.pos[k] - x.a.pos[k] })).sort((a, b) => b.gain - a.gain);
+  return `${back("#/progress", "จัดอันดับ")}<p class="row">${i ? `<a class="back" href="#/act/${i - 1}">‹ แอค ${i}</a>` : "<span></span>"}${i < now ? `<a class="back" href="#/act/${i + 1}">แอค ${i + 2} ›</a>` : ""}</p>
+  <div class="res"><p class="soft">แอค ${i + 1} · ${D(x.from)} – ${D(x.to)}${i === now ? " (ยังไม่จบ)" : ""}</p>${bust(lit(x.b.pos), lit(x.a.pos))}<h1 class="rk" style="font-size:34px">${R.rankName(x.b.overall)}</h1><p class="soft">${R.rankName(x.a.overall)} → ${R.rankName(x.b.overall)}</p><p class="delta ${x.gain < 0 ? "down" : "good"}">${sign(+x.gain.toFixed(1))} RR รวม</p></div>
+  <section class="sec"><h2>แต่ละด้าน</h2><ul class="list">${up.map(({ k, gain }) => `<li class="row"><span>${AREAS[k].name}<small>${R.rankName(x.b.pos[k])}</small></span><b class="${gain > 0 ? "good" : gain < 0 ? "down" : "soft"}">${gain ? sign(gain) : "เท่าเดิม"}</b></li>`).join("")}</ul></section>
+  <section class="sec"><h2>เรื่องที่เกิดขึ้น</h2><ul class="list"><li class="row"><span>สอบเภสัช</span><b>${x.rounds} รอบ</b></li>${x.best ? `<li class="row"><span>รอบอาทิตย์ที่ดีที่สุด</span><b>${x.best.right}/${x.best.n}</b></li>` : ""}${x.old.n ? `<li class="row"><span>ของเก่าที่ยังจำได้</span><b>${pct(x.old.p)}</b></li>` : ""}${x.checks.map(c => `<li class="row"><span>${esc(LADDER[c.area][c.i]?.[0] || "ผ่านเป้า")}<small>${AREAS[c.area].short} · ${D(c.day)}</small></span></li>`).join("")}</ul></section>`;
+}
+function coach(m) {
+  const now = W.day.slice(0, 7), month = /^\d{4}-\d{2}$/.test(m || "") ? m : (W.day.slice(8) < "08" ? R.prevMonth(now) : now), x = R.insights(S, lib, month);
+  const v = R.velocity(S, W.day), weak = R.weakness(S, lib, W.day);
+  return `<h1>จัดอันดับ</h1><div style="height:12px"></div>${seg([["#/progress", "ภาพรวม", false], ["#/coach", "วิเคราะห์รายเดือน", true]])}
+  <div class="row"><h2>${monthName(month)}</h2><span><a class="back" href="#/coach/${R.prevMonth(month)}" aria-label="เดือนก่อน">‹ ก่อน</a>${month < now ? `<a class="back" href="#/coach/${now}">เดือนนี้ ›</a>` : ""}</span></div>
+  <div class="card" style="text-align:center"><span class="soft small">ความเร็วการไต่แรงค์รวม 30 วันล่าสุด</span><p class="delta ${v < 0 ? "down" : "good"}">${sign(+v.toFixed(1))} RR/เดือน</p></div>
+  <ul class="list"><li class="row"><span>สอบ</span><b>${x.rounds} รอบ</b></li><li class="row"><span>RR เภสัช</span><b>${sign(x.rr)}</b></li><li class="row"><span>แรงค์รวม</span><b>${sign(+x.gain.toFixed(1))} RR</b></li></ul>
+  <section class="sec"><h2>ทำไมขึ้นช้าหรือเร็ว</h2><ul class="list">${x.lines.map(l => `<li>${esc(l)}</li>`).join("")}</ul></section>
+  <section class="sec"><h2>จุดอ่อนที่ควรแก้ก่อน</h2>${weak.map(w => `<div class="card"><div class="row"><b>${esc(w.title)}</b><span class="tag" style="flex:none">${w.tag}</span></div><p class="soft small">${esc(w.why)}</p><p>${esc(w.todo)}</p><div class="two" style="margin-top:12px"><a class="btn" href="#/${w.go}">ไปแก้</a><button data-a="hide:${esc(w.key)}">ทำแล้ว</button></div></div>`).join("") || `<p class="soft small">ไม่มีจุดอ่อนค้างอยู่ตอนนี้</p>`}</section>
+  <section class="sec"><h2>ให้ AI วิเคราะห์ (ฟรี)</h2><ol><li>กดคัดลอกสรุป</li><li>วางในแชท Claude ที่ใช้อยู่</li><li>คัดลอกคำตอบกลับมาวางด้านล่าง</li></ol><div class="gap">${btn("copyMonth:" + month, "คัดลอกสรุปให้ AI", "", "go")}</div>
+  <form data-f="coach" data-k="${month}"><label>คำตอบจาก AI<textarea name="text" required maxlength="12000">${esc(S.coach[month] || "")}</textarea></label><button>เก็บไว้เทียบเดือนหน้า</button></form></section>`;
+}
+
+// ---------- คลังและตั้งค่า ----------
+const packLine = d => { const n = k => d[k]?.length || 0, parts = [n("questions") && `ข้อสอบ ${n("questions")} ข้อ`, n("cards") && `การ์ด ${n("cards")} ใบ`, n("books") && `หนังสือ ${n("books")} เล่ม`].filter(Boolean); return `${n("questions") || n("cards") ? AREAS[d.area].name + " · " : ""}${parts.join(" · ")}`; };
+const KINDS = { quiz: "ข้อสอบ", cards: "Flashcards", tips: "คำแนะนำ" };
+const HOW = { quiz: "CSV: โจทย์,คำตอบ,ลวง1,ลวง2,ลวง3\nหรือ MD: ## โจทย์ แล้วตามด้วย - [x] ข้อถูก และ - [ ] ข้อลวง 3 ข้อ", cards: "CSV: หน้า,หลัง\nหรือบรรทัดละใบ: หน้า :: หลัง", tips: "CSV: หัวข้อ,รายละเอียด,วัดผล\nหรือบรรทัดละข้อ: - หัวข้อ: รายละเอียด" };
+// อ่านข้อความหรือไฟล์ที่ไม่ใช่ชุดจาก Claude แล้วทำตัวอย่างก่อนบันทึก
+function readImport() {
+  const m = local.imp, x = textToPack(m.text, { kind: m.kind, area: m.area, topic: m.topic.trim() || "นำเข้าเอง", term: S.settings.term, name: m.name, now: m.at ||= Date.now() });
+  if (x.native) { if (x.native.format === "life-rank-backup") throw new Error("นี่คือไฟล์สำรอง ให้ใช้ปุ่มกู้ในหน้าตั้งค่า"); local.pack = { name: m.name, list: R.checkFile(x.native, DB.state.packs) }; return; }
+  local.pack = x.data ? { name: m.name, own: true, skip: x.err, list: R.checkFile(x.data, DB.state.packs) } : { name: m.name || "ข้อความที่วาง", own: true, list: [{ data: null, err: x.err, warn: [] }] };
+}
+const sample = d => [...(d.questions || []).map(q => [q.text, q.ans]), ...(d.cards || []).map(c => [c.front, c.back]), ...(d.books || []).map(b => [b.title, b.why])].slice(0, 3).map(([a, b]) => `<li>${esc(a)}<small>${esc(b)}</small></li>`).join("");
+function preview(p) {
+  const ok = p.list.filter(x => !x.err.length), chips = p.own ? `<p class="soft small" style="margin:12px 0 6px">อยู่ด้านไหน</p><div class="chips">${AREA_IDS.map(k => `<button data-a="impArea:${k}" aria-pressed="${local.imp.area === k}" style="margin:0">${AREAS[k].short}</button>`).join("")}</div>` : "";
+  return `<div class="note">${p.list.map(x => `<b>${esc(x.data?.title || p.name)}</b>${x.err.length ? `<p class="down">นำเข้าไม่ได้ ${x.err.length} จุด</p><ul>${x.err.slice(0, 6).map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : `<p>${packLine(x.data)}${x.replaces ? `<br>แทนรุ่นเดิม (รุ่น ${x.replaces})` : ""}${x.warn.length ? `<br>ไม่มีเลขหน้าอ้างอิง ${x.warn.length} รายการ` : ""}</p>${p.own ? `<ul class="list">${sample(x.data)}</ul>` : ""}`}`).join("")}
+  ${p.skip?.length ? `<p class="down small">ข้าม ${p.skip.length} รายการที่อ่านไม่ได้</p><ul class="small">${p.skip.slice(0, 5).map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}${chips}
+  ${ok.length ? btn("importPack", "บันทึกลงคลังเนื้อหา", p.list.length > 1 ? `${ok.length} จาก ${p.list.length} ชุด` : "", "go") : p.list.length ? "" : `<p class="down">ไฟล์นี้ไม่มีชุดเนื้อหา</p>`}${btn("cancelPack", "ยกเลิก")}</div>`;
+}
+function library() {
+  const p = local.pack, m = local.imp, last = lib.packs.slice().sort((a, b) => b.t - a.t)[0], flags = Object.keys(S.flags);
+  return `<h1>ฉัน</h1>${installTip()}${nudge()}
+  <section class="sec" style="margin-top:20px"><h2>นำเข้าเนื้อหา</h2>${p ? preview(p) : `<p class="soft small">ชุดจาก Claude เลือกไฟล์ได้เลย ถ้าเป็นไฟล์ของคุณเอง เลือกประเภทก่อน</p><div style="height:10px"></div>${seg(Object.entries(KINDS).map(([k, t]) => ["impKind:" + k, t, m.kind === k]))}
+  <label class="btn go" style="color:var(--on-dark)">เลือกไฟล์ .json .csv .md<input type="file" accept=".json,.csv,.tsv,.md,.txt,application/json,text/csv,text/plain,text/markdown" data-file="pack" hidden></label>
+  <details style="margin-top:14px"><summary>วางข้อความเอง</summary><form data-f="paste" style="margin-top:0"><label>ชื่อหัวข้อหรือวิชา<input name="topic" maxlength="60" value="${esc(m.topic)}" placeholder="เช่น PHR354 ยาชา"></label><label>ข้อความ<textarea name="text" required maxlength="2000000" placeholder="${esc(HOW[m.kind])}">${esc(m.text)}</textarea></label><button>ดูตัวอย่างก่อนบันทึก</button></form></details>`}</section>
+  <section class="sec"><h2>คลังในเครื่องนี้</h2><p class="soft small">เป็นข้อมูลส่วนตัว ไม่ได้อยู่บนเว็บ</p>${lib.packs.length ? `<ul class="list">${lib.packs.map(p => `<li><b>${esc(p.data.title || p.id)}</b><small>${packLine(p.data)} · รุ่น ${p.rev}</small></li>`).join("")}</ul>${last ? `<button class="link" data-a="undoPack">ถอนชุดที่นำเข้าล่าสุด</button>` : ""}` : `<p class="soft small">ยังไม่มีเนื้อหา</p>`}</section>
+  ${flags.length ? `<section class="sec"><h2>ข้อที่แจ้งว่าน่าสงสัย ${flags.length} ข้อ</h2><p class="soft small">ไม่ออกสอบอีกจนกว่าจะยกเลิก ส่งให้ Claude ตรวจกับชีทได้</p><ul class="list">${flags.map(f => `<li class="row"><span>${esc(lib.byId[f]?.text || f)}</span><button data-a="flag:${esc(f)}">ยกเลิก</button></li>`).join("")}</ul>${btn("copyFlags", "คัดลอกให้ Claude ตรวจ")}</section>` : ""}
+  <div class="quests" style="margin-top:28px"><a href="#/settings"><span>ตั้งค่า<small>บัญชี สำรองข้อมูล กติกา และชื่อแรงค์</small></span>${arrow}</a></div>`;
+}
+function settings() {
+  const s = DB.state;
+  return `${back("#/library", "ฉัน")}<h1>ตั้งค่า</h1>
+  <section class="sec"><h2>สำรองออนไลน์</h2>${!DB.cloudReady ? `<p class="soft">ยังไม่ได้เชื่อมที่เก็บออนไลน์ ข้อมูลอยู่ในเครื่องนี้เครื่องเดียว ทำตามคู่มือตอนอยู่หน้าคอม</p>` : s.session ? `<p>${esc(s.session.email || "ล็อกอินแล้ว")}</p><p class="soft small">${s.sync === "busy" ? "กำลังซิงก์" : s.sync === "off" ? esc(s.error) : s.lastSync ? `ซิงก์ล่าสุด ${new Date(s.lastSync).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })}` : ""}</p><div class="gap">${btn("sync", "ซิงก์ตอนนี้")}</div><button class="link" data-a="logout">ออกจากระบบในเครื่องนี้</button>` : `${s.error ? `<p class="down">${esc(s.error)}</p>` : ""}<form data-f="login"><label>อีเมล<input name="email" type="email" autocomplete="username" required></label><label>รหัสผ่าน<input name="password" type="password" autocomplete="current-password" required></label><button class="go">ล็อกอิน</button></form>`}</section>
+  <section class="sec"><h2>ไฟล์สำรอง</h2><p class="soft small">มีประวัติทั้งหมดและข้อสอบจากชีท เก็บไว้ในที่ส่วนตัว</p><div class="gap">${btn("export", "บันทึกไฟล์สำรอง")}<label class="btn" style="color:var(--ink);font-size:17px">กู้จากไฟล์สำรอง<input type="file" accept=".json,application/json" data-file="backup" hidden></label></div></section>
+  <section class="sec"><h2>กติกา</h2><form data-f="rules"><label>เริ่มนับแรงค์<input type="date" name="start" value="${S.start}" required></label><label>ถ้าไม่ได้สอบทั้งสองรอบในสัปดาห์<select name="miss"><option value="0" ${S.settings.missBoth ? "" : "selected"}>ไม่หัก RR</option><option value="10" ${S.settings.missBoth ? "selected" : ""}>หัก 10 RR</option></select></label><label>เทอมที่กำลังเรียน<select name="term">${Array.from({ length: 8 }, (_, i) => i + 1).map(n => `<option value="${n}" ${n === S.settings.term ? "selected" : ""}>${R.termName(n)}</option>`).join("")}</select></label><p class="soft small">พอเปลี่ยนเทอม วิชาของเทอมก่อนจะกลายเป็นของเก่าไว้ทวน แรงค์ไม่เปลี่ยน</p><button>บันทึกกติกา</button></form></section>
+  <section class="sec"><h2>ชุดตราแรงค์</h2><p class="soft small">สลับได้ตลอด แรงค์และ RR ไม่เปลี่ยน</p><div class="rk9 two">${[["3d", "ปั้น 3D โลหะ"], ["2d", "ปั้น 3D ลายเส้น"], ["draw", "วาดในเกม"], ["image", "รูปจากโค้ดของคุณ"]].map(([k, t]) => { const on = (S.settings.crest || "3d") === k; return `<button data-a="crest:${k}" aria-pressed="${on}"><span class="trio">${[0, 3, 8].map(i => crest(i, 0, true, k === "draw" ? "" : k)).join("")}</span><b>${t}</b><small>${on ? "✓ ใช้อยู่" : "แตะเพื่อใช้"}</small></button>`; }).join("")}</div></section>
+  <section class="sec"><h2>ชื่อแรงค์</h2><p class="soft small">เปลี่ยนได้ตลอด แรงค์และ RR ไม่เปลี่ยน เว้นว่างไว้เพื่อใช้ชื่อเดิม</p><form data-f="names">${TIER_NAMES.map((t, i) => `<label>แรงค์ที่ ${i + 1}<input name="t${i}" maxlength="24" autocomplete="off" placeholder="${t}" value="${TIERS[i] === t ? "" : esc(TIERS[i])}"></label>`).join("")}<button>บันทึกชื่อแรงค์</button></form></section>`;
+}
+
+// ---------- วาดหน้า ----------
+// ตราครบ 9 ขั้น แตะตราเพื่อดูใบใหญ่
+function ranks(arg) {
+  const now = R.rankAt(S.overall).tier, i = Math.max(0, Math.min(8, Number.isInteger(+arg) && arg ? +arg : now));
+  return `${back("#/progress", "จัดอันดับ")}<h1>ตราแรงค์ 9 ขั้น</h1><div class="rkbig">${crest(i, i < now ? 3 : i === now ? R.rankAt(S.overall).step : 0)}<h2 class="rk">${TIERS[i]}</h2><p class="soft small">${i === now ? `ตอนนี้อยู่ ${R.rankName(S.overall)}` : i < now ? "ผ่านมาแล้ว" : `อีก ${Math.ceil(i * 300 - S.overall)} RR จากแรงค์รวมตอนนี้`}</p></div>
+  <div class="rk9">${TIERS.map((t, k) => `<a href="#/ranks/${k}" ${k === i ? `aria-current="true"` : ""}>${gem(k)}<b class="rk">${t}</b><small>${k === now ? "อยู่ตรงนี้" : k < now ? "✓ ผ่านแล้ว" : ""}</small></a>`).join("")}</div>`;
+}
+const ROUTES = { "": home, pharm, exam, gate, plan, exams, play, cards, area, progress, act, coach, ranks, library, settings };
+const TABS = [["", "หน้าแรก", "M4 11l8-7 8 7v9h-5v-6H9v6H4z"], ["pharm", "เควสต์", "M5 4h11l3 3v13H5zM9 10h6M9 14h6"], ["progress", "จัดอันดับ", "M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6zM9 12l2 2 4-4"], ["library", "ฉัน", "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6"]];
+const PARENT = { exam: "pharm", gate: "pharm", plan: "pharm", exams: "pharm", area: "pharm", coach: "progress", act: "progress", ranks: "progress", settings: "library" };
+let lastRoute = null;
+function render() {
+  const [r = "", arg] = location.hash.replace(/^#\/?/, "").split("/"), f = ROUTES[r] || home, full = r === "play" || r === "cards";
+  if (r !== "progress") local.credits = null; if (r !== "plan") { local.draft = null; local.week = null; } if (r !== "exam") local.mode = null;
+  W = R.focusWeek(R.weekState(S), lib); app.className = full ? "full" : ""; app.innerHTML = f(arg);
+  $("#nav").innerHTML = full ? "" : `<nav aria-label="เมนูหลัก"><div>${TABS.map(([h, t, d]) => `<a href="#/${h}" ${(PARENT[r] ?? r) === h ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${t}</a>`).join("")}</div></nav>`;
+  if (lastRoute !== location.hash) { if (!(r === "ranks" && lastRoute?.startsWith("#/ranks"))) scrollTo(0, 0); lastRoute = location.hash; }
+}
+async function copy(t) { try { await navigator.clipboard.writeText(t); say("คัดลอกแล้ว"); } catch { const a = document.createElement("textarea"); a.value = t; document.body.append(a); a.select(); const ok = document.execCommand("copy"); a.remove(); say(ok ? "คัดลอกแล้ว" : "คัดลอกไม่ได้ ลองอีกครั้ง"); } }
+async function exportFile() {
+  const name = `life-rank-backup-${W.day}.json`, file = new File([DB.backup()], name, { type: "application/json" });
+  if (matchMedia("(pointer:coarse)").matches && navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === "AbortError") return; } }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const home4 = a => a && a !== "pharm" ? "#/area/" + a : "#/pharm";
+const ACT = {
+  crest: async k => { await log("setting", { k: "crest", v: k }); render(); say("เปลี่ยนชุดตราแล้ว"); },
+  start, resume: () => go("#/play"), ans: i => answer(+i), next, leave: () => go("#/"), closeUp: h => { $("#over").innerHTML = ""; if (h) { local.result = null; go("#/"); } },
+  closeRes: a => { local.result = null; go(home4(a)); }, dropLive: async a => { await DB.setLive(null); go(home4(a)); },
+  flag: async id => { await log("flag", { qid: id, off: !!S.flags[id] }); say(S.flags[id] ? "จดไว้ในคลังแล้ว ข้อนี้จะไม่ออกอีก" : "ยกเลิกแล้ว"); render(); },
+  cards: async (a, d) => { await saveCards(); startCards(a, d); render(); }, mode: m => { local.mode = m; render(); }, hide: async (...k) => { await log("hide", { key: k.join(":"), day: W.day }); render(); say("ซ่อนไว้ 4 สัปดาห์"); }, drill: startDrill, flip: () => { local.cards.open = !local.cards.open; render(); },
+  card: async ok => { const C = local.cards; C.res.push([C.list[C.i].id, +ok]); C.i++; C.open = false; if (C.i >= C.list.length) await saveCards(); render(); },
+  closeCards: async () => { const a = local.cards?.area; await saveCards(); local.cards = null; go(home4(a)); },
+  pause: async () => { await log("pause", { week: W.week, off: W.paused }); render(); },
+  pick: (...a) => { const s = a.join(":"), cur = local.draft || R.planOf(S, lib, W.day).list.map(x => x.subject); if (!cur.includes(s) && cur.length >= 3) return say("เลือกได้ไม่เกิน 3 วิชา เอาออกก่อน 1 วิชา"); local.draft = cur.includes(s) ? cur.filter(x => x !== s) : [...cur, s]; render(); },
+  wkTab: t => { local.week = { tab: t, edit: null }; render(); }, wkEdit: (...id) => { local.week = { tab: "mine", edit: id.join(":") || null }; render(); $("[data-f=block] input")?.focus(); },
+  wkLock: (...id) => saveWeek(B => B.map(b => b.id === id.join(":") ? { ...b, lock: !b.lock } : b)), wkDel: (...id) => saveWeek(B => B.filter(b => b.id !== id.join(":") || b.lock)),
+  wkReset: () => saveWeek(B => { const keep = B.filter(b => b.lock), has = new Set(keep.map(b => b.id)); return [...keep, ...R.suggestWeek(S, lib, W.day).filter(b => !has.has(b.id))]; }),
+  impKind: k => { local.imp.kind = k; render(); }, impArea: k => { local.imp.area = k; readImport(); render(); },
+  savePlan: async () => { const s = local.draft || R.planOf(S, lib, W.day).list.map(x => x.subject); if (!s.length) return say("เลือกอย่างน้อย 1 วิชา"); await log("plan", { week: W.week, subjects: s }); go("#/pharm"); say("ใช้แผนนี้แล้ว"); },
+  examDel: async id => { await log("examDel", { eid: id }); render(); },
+  undoCheck: async k => { await log("checkUndo", { area: k }); render(); say("ย้อนเป้าล่าสุดแล้ว"); },
+  book: async id => { await log("book", { bid: id, status: ((S.books[id] || 0) + 1) % 4 }); render(); },
+  copyMonth: m => copy(R.summaryForAI(S, lib, m)),
+  copyFlags: () => copy("ช่วยตรวจข้อสอบเหล่านี้กับชีท แล้วแก้เป็นไฟล์รุ่นใหม่ให้หน่อย\n\n" + Object.keys(S.flags).map(f => { const x = lib.byId[f]; return x ? `${f}\nโจทย์: ${x.text}\nเฉลย: ${x.ans}\nอ้างอิง: ${x.src}` : f; }).join("\n\n")),
+  cr: (k, d) => { local.credits[k] = Math.max(1, Math.min(6, local.credits[k] + +d)); render(); }, preset: n => { local.credits = { ...CREDIT_PRESETS[n] }; render(); },
+  saveCredits: async () => { if (!R.creditsOk(local.credits)) return; await log("credits", { credits: local.credits }); local.credits = null; render(); say("ปรับหน่วยกิตแล้ว"); },
+  importPack: async () => { const p = local.pack; const ok = p?.list.filter(x => !x.err.length); if (!ok?.length) return; for (const x of ok) await DB.addPack(x.data); local.pack = null; Object.assign(local.imp, { text: "", topic: "", name: "", at: 0 }); refresh(); render(); say("นำเข้าแล้ว"); },
+  cancelPack: () => { local.pack = null; local.imp.at = 0; render(); },
+  undoPack: async () => { const p = lib.packs.slice().sort((a, b) => b.t - a.t)[0]; if (!p || !confirm(`ถอน “${p.data.title || p.id}” ใช่ไหม ประวัติการสอบยังอยู่ แต่จะนำรุ่นนี้กลับมาอีกไม่ได้`)) return; await log("packOff", { pid: p.id, rev: p.rev }); render(); say("ถอนแล้ว"); },
+  export: exportFile, sync: async () => { await DB.sync(); say(DB.state.sync === "ok" ? "ซิงก์แล้ว" : DB.state.error); }, logout: async () => { await DB.logout(); say("ออกจากระบบแล้ว ข้อมูลในเครื่องยังอยู่"); },
+};
+const FORM = {
+  block: (f, k) => { const [id, d] = k.split("|"), v = { at: f.at, min: Math.max(5, Math.min(600, +f.min || 30)), text: f.text.trim() }; return saveWeek(B => id ? B.map(b => b.id === id ? { ...b, ...v } : b) : [...B, { id: "u" + Date.now().toString(36), dow: +d, area: "", lock: false, ...v }]); },
+  paste: f => { Object.assign(local.imp, { text: f.text, topic: f.topic, name: "", at: 0 }); readImport(); render(); },
+  exam: async f => { await log("exam", { eid: crypto.randomUUID(), subject: f.subject.trim(), day: f.day }); render(); say("เพิ่มวันสอบแล้ว"); },
+  check: async (f, k) => { await log("check", { area: k, n: S.checks[k].length + 1, note: f.note.trim(), day: W.day }); render(); },
+  measure: async (f, k) => { await log("measure", { area: k, label: f.label, value: +f.value, day: W.day }); render(); say("บันทึกแล้ว"); },
+  coach: async (f, m) => { await log("coach", { month: m, text: f.text.trim() }); render(); say("เก็บไว้แล้ว"); },
+  rules: async f => {
+    if (f.start !== S.start) {   // เลื่อนวันเริ่มนับแล้วรอบก่อนหน้านั้นจะไม่นับ จึงเตือนก่อนถ้าแรงค์จะลด
+      const x = R.derive([...DB.state.events, { id: "preview", t: Date.now() + 1000, type: "start", day: f.start }]);
+      if ((x.overall < S.overall || x.pos.pharm < S.pos.pharm) && !confirm(`ถ้าเปลี่ยนวันเริ่มนับ รอบก่อนวันนั้นจะไม่นับ เภสัชจะเหลือ ${R.rankName(x.pos.pharm)} และแรงค์รวมจะเหลือ ${R.rankName(x.overall)} เปลี่ยนเลยไหม`)) return;
+    }
+    if (f.start !== S.start) await log("start", { day: f.start }); if (+f.miss !== S.settings.missBoth) await log("setting", { k: "missBoth", v: +f.miss }); if (+f.term !== S.settings.term) await log("setting", { k: "term", v: +f.term }); render(); say("บันทึกแล้ว"); },
+  names: async f => { await log("setting", { k: "tiers", v: TIER_NAMES.map((_, i) => f["t" + i].trim()) }); render(); say("เปลี่ยนชื่อแรงค์แล้ว"); },
+  login: async f => { say("กำลังล็อกอิน"); await DB.login(f.email, f.password); refresh(); render(); say(DB.state.sync === "ok" ? "ล็อกอินและซิงก์แล้ว" : DB.state.error); },
+};
+let busy = false;
+const guard = async f => { if (busy) return; busy = true; try { await f(); } catch (e) { console.error(e); say(e.message || "มีบางอย่างผิดพลาด ลองอีกครั้ง"); } busy = false; };
+document.addEventListener("click", e => { const b = e.target.closest("[data-a]"); if (!b || b.disabled) return; const [a, ...args] = b.dataset.a.split(":"); if (ACT[a]) guard(() => ACT[a](...args)); });
+document.addEventListener("submit", e => { const f = e.target.closest("[data-f]"); if (!f) return; e.preventDefault(); const d = Object.fromEntries(new FormData(f)); guard(() => FORM[f.dataset.f](d, f.dataset.k)); });
+document.addEventListener("change", e => {
+  const i = e.target.closest("[data-file]"); if (!i?.files[0]) return; const file = i.files[0];
+  guard(async () => {
+    const text = await file.text();
+    if (i.dataset.file === "pack") { Object.assign(local.imp, { text, name: file.name, topic: file.name.replace(/\.[^.]+$/, "").slice(0, 60), at: 0 }); readImport(); render(); }
+    else { let d = null; try { d = JSON.parse(text); } catch {} const r = await DB.restore(d); refresh(); render(); say(`กู้แล้ว ประวัติ ${r.events} รายการ เนื้อหา ${r.packs} ชุด`); }
+    i.value = "";
+  });
+});
+// การ์ด: ปัดซ้าย = ลืมแล้ว ปัดขวา = จำได้ (หลังพลิกแล้ว)
+let swipe = null;
+document.addEventListener("touchstart", e => { const f = e.target.closest?.(".flip"), t = e.touches[0]; swipe = f && local.cards?.open ? [t.clientX, t.clientY, f] : null; }, { passive: true });
+document.addEventListener("touchmove", e => { if (swipe) swipe[2].style.transform = `translateX(${(e.touches[0].clientX - swipe[0]) * .6}px)`; }, { passive: true });
+document.addEventListener("touchend", e => { if (!swipe) return; const t = e.changedTouches[0], dx = t.clientX - swipe[0], dy = t.clientY - swipe[1]; swipe[2].style.transform = ""; swipe = null; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.4) { if (e.cancelable) e.preventDefault(); guard(() => ACT.card(dx > 0 ? 1 : 0)); } }, { passive: false });
+setInterval(() => { const x = $("[data-left]"); if (x) { x.textContent = leftText(); if (!R.weekState(S).sunOpen) render(); } }, 20000);
+document.addEventListener("pointermove", hover); document.addEventListener("pointerdown", hover);
+function hover(e) {
+  const f = e.target.closest?.("[data-chart]"); if (!f) { document.querySelector(".tip")?.remove(); const c = $("[data-cur]"); if (c) c.innerHTML = ""; return; }
+  const { a, X, Y, w } = chartData, b = f.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * w; let p = a[0]; for (const q of a) if (X(q[0]) <= x) p = q;
+  f.querySelector("[data-cur]").innerHTML = `<path d="M${X(p[0])} 20V176" stroke="var(--soft)"/><circle cx="${X(p[0])}" cy="${Y(p[1])}" r="5" fill="var(--gold)" stroke="var(--bg)" stroke-width="2"/>`;
+  let t = f.querySelector(".tip"); if (!t) { t = document.createElement("div"); t.className = "tip"; f.append(t); }
+  t.textContent = `${D(p[0])} · ${R.rankName(p[1])} ${Math.floor(p[1] % 100)} RR`; t.style.left = Math.max(80, Math.min(b.width - 80, X(p[0]) / w * b.width)) + "px";
+}
+addEventListener("hashchange", () => { if (!S) return; if (local.cards && !location.hash.startsWith("#/cards")) { saveCards().then(() => { local.cards = null; }); } if (!location.hash.startsWith("#/play")) local.result = null; render(); });
+// ซิงก์เสร็จ: วาดใหม่เฉพาะตอนที่ไม่ได้พิมพ์หรือทำข้อสอบอยู่
+const quiet = () => { if (!S) return; refresh(); const r = location.hash; if (!/^#\/(play|cards|progress|plan)/.test(r) && !local.pack && !document.activeElement?.matches("input,textarea,select")) render(); };
+DB.subscribe(quiet);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { quiet(); DB.sync(); } });
+addEventListener("online", () => DB.sync());
+
+try {
+  await DB.open();
+  // ไฟล์ลองเล่นไฟล์เดียวแนบเนื้อหามาด้วย (tools/make-trial.mjs) เวอร์ชันเว็บไม่มีส่วนนี้
+  if (!DB.state.packs.length && globalThis.LIFE_RANK_STARTER) for (const d of globalThis.LIFE_RANK_STARTER) await DB.addPack(d);
+  if (!DB.state.events.length && globalThis.LIFE_RANK_DEMO) await DB.restore({ format: "life-rank-backup", events: globalThis.LIFE_RANK_DEMO(globalThis.LIFE_RANK_STARTER), packs: [] });
+  refresh(); render(); DB.sync(); }
+catch (e) { console.error(e); app.innerHTML = `<h1>เปิดที่เก็บข้อมูลในเครื่องไม่ได้</h1><p>ถ้าใช้โหมดส่วนตัว ให้เปิดในหน้าต่างปกติแล้วลองใหม่</p>`; }
+if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
