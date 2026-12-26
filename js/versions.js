@@ -40,7 +40,6 @@ function pharmYear(v, effort, rnd, rule) {
       const play = q => { p = applyRR(p, rule.rr(q.filter(x => x[1]).length, q.length), rule); };
       const avg = sun.length ? sun.reduce((a, b) => a + b, 0) / sun.length / CFG.sizes.sun : 0;
       if (p.rr >= CFG.rankSpan && p.tier < 8 && avg >= CFG.gateAvg && gateResult(round(CFG.sizes.gate, 10), p.tier, rule).pass) p = { tier: p.tier + 1, rr: p.stash, stash: 0, shield: true };
-      play(round(CFG.sizes.free, 4));
       const s = round(CFG.sizes.sun, 8); play(s); sun.push(s.filter(x => x[1]).length); if (sun.length > 4) sun.shift();
     }
     out.push(p.tier * 300 + Math.min(299, p.rr));

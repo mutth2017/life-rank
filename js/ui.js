@@ -13,11 +13,11 @@ const pct = x => Math.round(x * 100) + "%", sign = x => (x > 0 ? "+" : x < 0 ? "
 const D = (day, o = { day: "numeric", month: "short" }) => { const [y, m, d] = day.split("-").map(Number); return new Date(y, m - 1, d, 12).toLocaleDateString("th-TH", o); };
 const monthName = m => D(m + "-01", { month: "long", year: "numeric" });
 const DAYS = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"];
-const KIND = { free: "รอบอิสระ", sun: "รอบวันอาทิตย์", warm: "รอบซ้อม", gate: "ด่านเลื่อนแรงค์", drill: "ฝึก", vocab: "สุ่มทดสอบคำ" };
-const local = { cards: null, result: null, draft: null, credits: null, mode: null, week: null, effort: 0.8, vw: 52, pack: null, imp: { kind: "quiz", area: "pharm", topic: "", text: "", name: "" } };
+const KIND = { free: "สอบประจำสัปดาห์ (ล่วงหน้า)", sun: "สอบประจำสัปดาห์", warm: "รอบซ้อม", gate: "ด่านเลื่อนแรงค์", drill: "ฝึก", vocab: "สุ่มทดสอบคำ" };
+const local = { cards: null, result: null, draft: null, credits: null, week: null, effort: 0.8, vw: 52, pack: null, imp: { kind: "quiz", area: "pharm", topic: "", text: "", name: "" } };
 let S, lib, W;
 
-function refresh() { S = R.derive(DB.state.events); setTierNames(S.settings.tiers); setCrestSet(S.settings.crest || "3d", () => { if (!app.classList.contains("full") && !app.contains(document.activeElement)) render(); }); lib = R.libraryOf(DB.state.packs, S); W = R.focusWeek(R.weekState(S), lib); }
+function refresh() { S = R.derive(DB.state.events); setTierNames(S.settings.tiers); setCrestSet(S.settings.crest || "3d", () => { if (!app.classList.contains("full") && !app.contains(document.activeElement)) render(); }); lib = R.libraryOf(DB.state.packs, S); W = R.focusWeek(R.weekState(S), lib, S); }
 const go = h => { if (location.hash === h) render(); else location.hash = h; };
 let sayT; function say(t) { $("#say").innerHTML = `<div class="toast">${esc(t)}</div>`; clearTimeout(sayT); sayT = setTimeout(() => { $("#say").innerHTML = ""; }, 2600); }
 const lit = pos => Object.fromEntries(AREA_IDS.map(k => [AREAS[k].part, Math.sqrt((pos[k] || 0) / 2700) * .98 + (pos[k] ? .02 : .03)]));
@@ -46,16 +46,21 @@ const back = (h, t) => `<a class="back" href="${h}">‹ ${t}</a>`;
 const topicName = id => esc(lib.topics[id]?.name || id);
 const btn = (a, label, sub, cls = "") => `<button class="${cls}" data-a="${a}">${label}${sub ? `<small>${sub}</small>` : ""}</button>`;
 
+// เควสต์ประจำวัน: การ์ดของหัวข้อที่จะออกในรอบถัดไป
+const cardsToday = () => S.cardDays[W.day] || 0;
+const cardsLeft = () => lib.cards.some(c => c.area === "pharm") ? Math.max(0, R.CFG.dailyCards - cardsToday()) : 0;
+const nextTopics = () => R.weekTopics(S, lib, W.quizWeek);
 // งานเดียวที่ควรทำตอนนี้ [ลิงก์หรือคำสั่ง, ข้อความ, คำอธิบาย]
 function todayNext() {
   const L = DB.state.live;
   if (L && !L.area) return ["resume", "ทำข้อสอบต่อ", `${KIND[L.kind]} ข้อ ${L.i + 1} จาก ${L.qs.length}`];
   if (!lib.questions.length) return ["#/library", "นำเข้าข้อสอบชุดแรก", "เลือกไฟล์ที่ได้จาก Claude"];
-  if (W.sunOpen) return ["#/exam", "เริ่มสอบ", "รอบวันอาทิตย์ 20 ข้อ ก่อน 20:00 น."];
-  if (W.gateOpen) return ["#/gate", "เริ่มด่านเลื่อนแรงค์", "เภสัช 20 ข้อ ไม่ผ่านก็ไม่เสีย RR"];
+  if (W.sunOpen) return ["#/exam", "เริ่มสอบ", "สอบประจำสัปดาห์ 20 ข้อ ก่อน 20:00 น."];
+  if (W.gateOpen) return ["#/gate", "เริ่มด่านเลื่อนแรงค์", "เคสเภสัช 20 ข้อ ไม่ผ่านก็ไม่เสีย RR"];
   if (W.pre) return ["#/exam", "เริ่มสอบ", `รอบซ้อม เริ่มนับ RR ${D(S.start)}`];
-  if (W.freeOpen && !W.paused) return ["#/exam", "เริ่มสอบ", "รอบอิสระ 10 ข้อ เลือกวันเอง จ.–ศ."];
-  return ["cards", "ทวนการ์ด", W.dow === 5 ? "เตรียมสอบพรุ่งนี้" : "ราว 5 นาที"];
+  if (cardsLeft()) return ["cards", "ทำเควสต์การ์ดวันนี้", "ราว 5 นาที"];
+  if (W.freeOpen && !W.paused) return ["#/exam", "สอบประจำสัปดาห์", "ทำล่วงหน้าได้ หรือรอวันอาทิตย์"];
+  return ["cards", "ทวนการ์ด", "ราว 5 นาที"];
 }
 const todayAction = (cls = "") => { const [a, t] = todayNext(); return a[0] === "#" ? `<a class="btn go ${cls}" href="${a}">${t} →</a>` : `<button class="go ${cls}" data-a="${a}">${t} →</button>`; };
 // iPhone เก็บข้อมูลของแท็บ Safari กับแอปบนหน้าจอโฮมแยกกัน จึงต้องติดตั้งก่อนนำเข้าข้อสอบ
@@ -83,17 +88,17 @@ function home() {
 
 // ---------- เภสัช ----------
 function pharm() {
-  const p = S.pharm, g = W.gate, plan = R.planOf(S, lib, W.day), ready = R.readiness(S, lib, W.day), st = R.stock(S, lib), rust = R.rustyCards(S, lib, W.day).length, tips = lib.books.filter(b => b.area === "pharm");
+  const p = S.pharm, g = W.gate, plan = R.planOf(S, lib, W.day), ready = R.readiness(S, lib, W.quizWeek), st = R.stock(S, lib), rust = R.rustyCards(S, lib, W.day).length, tips = lib.books.filter(b => b.area === "pharm");
   const weekDays = DAYS.map((d, i) => { const day = R.addDays(W.week, i), done = S.rounds.find(r => r.day === day), c = S.cardDays[day]; return `<div class="${i === W.dow ? "now " : ""}${done ? "done " : ""}${i === 6 ? "lock" : ""}">${d}<i>${done ? done.right : c ? "การ์ด" : i === 6 ? "สอบ" : ""}</i></div>`; }).join("");
   const rusty = Object.entries(S.topics).filter(([, t]) => R.topicRusty(t)), q = (a, t, sub) => a[0] === "#" ? `<a href="${a}"><span>${t}<small>${sub}</small></span>${arrow}</a>` : `<button data-a="${a}"><span>${t}<small>${sub}</small></span>${arrow}</button>`;
   return `<h1>เควสต์</h1>
   <div style="margin-top:14px">${rankRow(S.pos.pharm, "เภสัช", g.full ? 100 : undefined)}${bar(g.full ? 1 : p.rr % 100 / 100, AREAS.pharm.color)}<p class="soft small">${g.full ? `<a class="promo" href="#/gate" style="text-decoration:none">PROMO READY</a>${p.stash ? ` ฝากไว้ ${p.stash} RR` : ""}` : `อีก ${300 - p.rr} RR ถึงด่านเลื่อนแรงค์`}</p></div>
   ${placement()}
   <section class="sec"><h2>สัปดาห์นี้</h2><div class="days">${weekDays}</div>
-  <div class="quests">${DB.state.live && !DB.state.live.area ? q("resume", "ทำข้อสอบต่อ", `${KIND[DB.state.live.kind]} ข้อ ${DB.state.live.i + 1} จาก ${DB.state.live.qs.length}`) : q("#/exam", "สอบเภสัช", W.pre ? "ซ้อมได้ไม่จำกัด ยังไม่นับ RR" : W.sunOpen ? "รอบวันอาทิตย์เปิดอยู่ ถึง 20:00 น." : W.freeOpen ? "รอบอิสระ 10 ข้อ ยังไม่ได้ทำ" : "ดูรอบถัดไปและประวัติ")}
-  ${lib.cards.some(c => c.area === "pharm") ? q("cards:pharm:next", "การ์ดสอบรอบถัดไป", ready === null ? "12 ใบ ราว 5 นาที" : `พร้อมสอบ ${pct(ready)}`) + (rust ? q("cards:pharm:rust", "การ์ดที่เริ่มลืม", `${rust} ใบรอทวน`) : "") : ""}
+  <div class="quests">${DB.state.live && !DB.state.live.area ? q("resume", "ทำข้อสอบต่อ", `${KIND[DB.state.live.kind]} ข้อ ${DB.state.live.i + 1} จาก ${DB.state.live.qs.length}`) : q("#/exam", "สอบเภสัช", W.pre ? "ซ้อมได้ไม่จำกัด ยังไม่นับ RR" : W.sunOpen ? "เปิดอยู่ ถึง 20:00 น." : W.done ? "สัปดาห์นี้สอบแล้ว" : W.freeOpen ? "20 ข้อ วันอาทิตย์ หรือทำล่วงหน้าได้เลย" : "ดูรอบถัดไปและประวัติ")}
+  ${lib.cards.some(c => c.area === "pharm") ? q("cards:pharm:next", "เควสต์วันนี้: การ์ดยาที่จะออกสอบ", `${cardsLeft() ? `${Math.min(R.CFG.dailyCards, cardsToday())}/${R.CFG.dailyCards} ใบ` : "✓ ครบแล้ว ทวนเพิ่มได้"}${ready === null ? "" : ` · จำได้แล้ว ${pct(ready)}`}`) + (rust ? q("cards:pharm:rust", "การ์ดที่เริ่มลืม", `${rust} ใบรอทวน`) : "") : ""}
   ${q("#/plan", "แผนรายสัปดาห์", plan.list.length ? `เน้น ${esc(plan.list.map(x => x.subject).join(", "))}` : "จัดเวลาจันทร์ถึงอาทิตย์")}${q("#/exams", "ตารางสอบ", W.exam ? `${esc(W.exam.subject)} ${W.examIn ? `อีก ${W.examIn} วัน` : "วันนี้"}` : "เพิ่มวันสอบเพื่อให้แอปเน้นวิชานั้น")}</div>
-  <p class="small soft" style="margin-top:10px">${W.paused ? "กดพักไว้ สัปดาห์นี้ไม่ต้องสอบ" : W.freeDone ? "ทำรอบอิสระแล้ว ถ้าอาทิตย์ไม่ได้สอบก็ไม่เสีย RR" : ""}</p>${W.pre ? "" : `<button class="link" data-a="pause">${W.paused ? "ยกเลิกการพัก" : "พักสัปดาห์นี้"}</button>`}</section>
+  <p class="small soft" style="margin-top:10px">${W.paused ? "กดพักไว้ สัปดาห์นี้ไม่ต้องสอบ" : W.done?.kind === "free" ? "ทำล่วงหน้าแล้ว วันอาทิตย์นี้ว่างได้เลย" : ""}</p>${W.pre ? "" : `<button class="link" data-a="pause">${W.paused ? "ยกเลิกการพัก" : "พักสัปดาห์นี้"}</button>`}</section>
   <section class="sec"><h2>เป้าของด้านอื่น</h2><div class="quests">${AREA_IDS.filter(k => k !== "pharm").map(k => q("#/area/" + k, AREAS[k].short, esc(LADDER[k][S.checks[k].length]?.[0] || "ผ่านครบทุกเป้าแล้ว"))).join("")}</div></section>
   ${rusty.length ? `<section class="sec"><h2>หัวข้อเริ่มลืม</h2><p class="soft small">พลาดบ่อย 2 รอบติด จะกลับมาในการ์ดและรอบหน้า</p><ul class="list">${rusty.map(([id, t]) => `<li class="row"><span>${topicName(id)}</span><span class="soft">${pct(t.ok / t.n)}</span></li>`).join("")}</ul></section>` : ""}
   ${tips.length ? `<section class="sec"><h2>คำแนะนำของเภสัช</h2><ul class="list">${tips.filter(b => S.books[b.id] !== 3).map(bookItem).join("") || `<li class="soft">ทำครบแล้ว</li>`}</ul></section>` : ""}
@@ -103,23 +108,24 @@ function pharm() {
 const leftText = () => { const n = new Date(), m = R.CFG.sunHour * 60 - n.getHours() * 60 - n.getMinutes(); return m > 0 ? `เหลือ ${Math.floor(m / 60)} ชม. ${m % 60} นาที ก่อน ${R.CFG.sunHour}:00 น.` : "ปิดรับแล้ว"; };
 const roundItem = r => `<li class="row"><span>${KIND[r.kind]}<small>${D(r.day)}</small></span><span>${r.right}/${r.n} ${r.kind === "warm" || r.day < S.start ? `<span class="soft">ซ้อม</span>` : r.gate ? (r.gate.pass ? `<b class="good">ผ่าน</b>` : `<span class="soft">ยังไม่ผ่าน</span>`) : `<b class="${r.rr < 0 ? "down" : "good"}">${sign(r.rr)} RR</b>`}</span></li>`;
 function exam() {
-  const m = local.mode || (W.dow >= 5 ? "sun" : "free"), n = R.CFG.sizes[m], mix = R.mixFor(m, W), sum = mix[0] + mix[1] + mix[2], sunday = R.addDays(W.week, 6), hist = S.rounds.filter(r => r.kind === m || (W.pre && r.kind === "warm")).slice(-5).reverse();
-  const hasNew = lib.questions.some(q => q.area === "pharm" && q.term >= S.settings.term), open = m === "sun" ? W.sunOpen : W.freeOpen && !W.paused;
-  const status = W.pre ? `ซีซั่นเริ่ม ${D(S.start)} ตอนนี้ซ้อมได้ ไม่นับ RR` : m === "sun" ? (W.sunDone ? "สัปดาห์นี้สอบแล้ว" : W.dow === 6 ? leftText() : `เปิด ${D(sunday, { weekday: "long", day: "numeric", month: "short" })} ปิดรับ 20:00 น.`) : W.freeDone ? "สัปดาห์นี้สอบแล้ว รอบใหม่วันจันทร์" : W.paused ? "กดพักสัปดาห์นี้ไว้" : W.dow > 4 ? "เปิดอีกครั้งวันจันทร์" : "เลือกวันเองได้ จันทร์ถึงศุกร์ สัปดาห์ละ 1 รอบ";
-  return `${back("#/pharm", "เควสต์")}<h1>สอบเภสัช</h1><div style="height:12px"></div>${seg([["mode:free", "รอบอิสระ 10 ข้อ", m === "free"], ["mode:sun", "รอบวันอาทิตย์ 20 ข้อ", m === "sun"]])}
-  <div class="card" style="text-align:center"><div class="big">${n}<small> ข้อ</small></div><p class="soft" ${m === "sun" && W.sunOpen ? "data-left" : ""}>${status}</p><div class="gap">${W.pre ? btn("start:warm", "ซ้อม 10 ข้อ →", "", "go") : `<button class="go" data-a="start:${m}" ${open ? "" : "disabled"}>เริ่มสอบ →</button>`}</div></div>
+  const m = W.dow === 6 ? "sun" : "free", n = R.CFG.sizes[W.pre ? "warm" : m], mix = R.mixFor(W.pre ? "warm" : m, W), sum = mix[0] + mix[1] + mix[2], hist = S.rounds.filter(r => R.isWeekly(r) || (W.pre && r.kind === "warm")).slice(-5).reverse();
+  const hasNew = lib.questions.some(q => q.area === "pharm" && q.term >= S.settings.term), open = W.sunOpen || (W.freeOpen && !W.paused);
+  const status = W.pre ? `ซีซั่นเริ่ม ${D(S.start)} ตอนนี้ซ้อมได้ ไม่นับ RR` : W.done ? "สัปดาห์นี้สอบแล้ว รอบใหม่วันจันทร์" : m === "sun" ? leftText() : W.paused ? "กดพักสัปดาห์นี้ไว้" : "สอบวันอาทิตย์ก่อน 20:00 น. หรือถ้าไม่ว่าง ทำล่วงหน้าวันนี้ได้เลย ข้อสอบแบบเดียวกัน นับสัปดาห์ละ 1 รอบ";
+  return `${back("#/pharm", "เควสต์")}<h1>สอบเภสัช</h1><p class="soft">พื้นฐานของยา เช่น กลไกและกลุ่มยา ส่วนเคสเก็บไว้ในด่านเลื่อนแรงค์</p>
+  <div class="card" style="text-align:center"><div class="big">${n}<small> ข้อ</small></div><p class="soft" ${W.sunOpen ? "data-left" : ""}>${status}</p><div class="gap">${W.pre ? btn("start:warm", "ซ้อม 10 ข้อ →", "", "go") : `<button class="go" data-a="start:${m}" ${open ? "" : "disabled"}>${m === "free" ? "สอบล่วงหน้า" : "เริ่มสอบ"} →</button>`}</div></div>
+  ${lib.questions.some(q => q.area === "pharm") ? `<section class="sec"><h2>${W.quizWeek === W.week ? "หัวข้อสัปดาห์นี้" : "หัวข้อสัปดาห์หน้า"}</h2><ul class="list" id="wt">${nextTopics().map(id => `<li>${topicName(id)}</li>`).join("")}</ul><p class="soft small" style="margin-top:10px">ข้อส่วนใหญ่มาจากหัวข้อเหล่านี้ ที่เหลือเป็นของเก่า</p>${lib.cards.some(c => c.area === "pharm") ? `<div class="gap">${btn("cards:pharm:next", "ทวนการ์ดหัวข้อเหล่านี้", `วันนี้ ${cardsToday()}/${R.CFG.dailyCards} ใบ`)}</div>` : ""}</section>` : ""}
   <section class="sec"><h2>รอบนี้ออกอะไร</h2>${hasNew ? `<div class="mix">${["--new", "--mid", "--old"].map((c, i) => mix[i] ? `<i style="--c:var(${c});flex:${mix[i]}"></i>` : "").join("")}</div><div class="key">${[["--new", W.examWeek ? W.exam.subject : "เรื่องใหม่"], ["--mid", "เทอมนี้ที่เรียนแล้ว"], ["--old", "เทอมก่อน"]].map(([c, t], i) => mix[i] ? `<span style="--c:var(${c})">${esc(t)} ${Math.round(mix[i] / sum * 100)}%</span>` : "").join("")}</div>` : `<p class="small soft">${lib.questions.length ? "ตอนนี้มีแค่เนื้อหาเทอมก่อน พอนำเข้าชุดของเทอมนี้ แอปจะแบ่งสัดส่วนให้เอง" : "ยังไม่มีข้อสอบในเครื่อง"}</p>`}</section>
   <section class="sec"><details><summary>ตาราง RR ของรอบ ${n} ข้อ</summary><table><tr><th>ถูก</th><th>RR</th></tr>${[...Array(n + 1)].map((_, i) => n - i).map(k => { const v = R.rrOf(k, n); return `<tr><td>${k}</td><td class="${v < 0 ? "down" : "good"}">${sign(v)}</td></tr>`; }).join("")}</table></details></section>
-  <section class="sec"><h2>ประวัติ${m === "sun" ? "รอบวันอาทิตย์" : "รอบอิสระ"}</h2>${hist.length ? `<ul class="list">${hist.map(roundItem).join("")}</ul>` : `<p class="soft small">ยังไม่มีรอบ</p>`}</section>`;
+  <section class="sec"><h2>ประวัติ</h2>${hist.length ? `<ul class="list">${hist.map(roundItem).join("")}</ul>` : `<p class="soft small">ยังไม่มีรอบ</p>`}</section>`;
 }
 // ---------- ด่านเลื่อนแรงค์ ----------
 function gate() {
-  const p = S.pharm, g = W.gate, t = Math.min(8, p.tier + 1), rule = R.ruleAt(W.day), need = p.tier >= 2 ? rule.gatePassHigh : rule.gatePass, sun = S.rounds.filter(r => r.kind === "sun" && r.day >= S.start).length, rust = R.rustyCards(S, lib, W.day).length, li = (ok, a, b, st) => `<li class="${ok ? "ok" : ""}"><span>${a}<small>${b}</small></span><em>${ok ? "✓ สำเร็จแล้ว" : st || "ยังไม่ครบ"}</em></li>`;
+  const p = S.pharm, g = W.gate, t = Math.min(8, p.tier + 1), rule = R.ruleAt(W.day), need = p.tier >= 2 ? rule.gatePassHigh : rule.gatePass, sun = S.rounds.filter(r => R.isWeekly(r) && r.day >= S.start).length, C = W.cases, rust = R.rustyCards(S, lib, W.day).length, li = (ok, a, b, st) => `<li class="${ok ? "ok" : ""}"><span>${a}<small>${b}</small></span><em>${ok ? "✓ สำเร็จแล้ว" : st || "ยังไม่ครบ"}</em></li>`;
   if (p.tier >= 8) return `${back("#/pharm", "เควสต์")}<h1>ถึง ${TIERS[8]} แล้ว</h1><p class="soft">ไม่มีด่านถัดไป</p>`;
   return `${back("#/pharm", "เควสต์")}<h2 style="text-align:center">ด่านเลื่อนแรงค์ เภสัช</h2>
   <div class="pg"><div>${gem(p.tier)}<b class="rk">${TIERS[p.tier]} III</b><small>${g.full ? "RR เต็มแล้ว" : "ตอนนี้"}</small></div>${gateCrest(p.tier, t)}<div>${gem(t)}<b class="rk">${TIERS[t]} I</b><small>เป้าหมาย</small></div></div>
   <div style="text-align:center">${g.full ? `<span class="promo">PROMO READY</span>` : ""}<h1 class="trial">PROMOTION TRIAL</h1><p><b>ด่านเลื่อนขึ้น ${TIERS[t]} I</b></p><p class="soft small">${g.full ? `100 / 100 RR${W.gateOpen ? " · เข้าสอบได้แล้ว" : ""}` : `อีก ${300 - p.rr} RR ถึงด่าน`}</p></div>
-  <ul class="miss">${li(g.full, "สะสม RR ให้เต็มขั้น III", g.full ? `ครบแล้ว${p.stash ? ` และฝากไว้อีก ${p.stash} RR` : ""}` : `ตอนนี้ ${p.rr} จาก 300 RR ของแรงค์นี้`)}${li(g.ok, "4 วันอาทิตย์ล่าสุดถูก 60% ขึ้นไป", sun ? `ตอนนี้ ${pct(g.avg)}` : "ยังไม่มีรอบวันอาทิตย์")}${li(false, `สอบด่าน ถูก ${need} จาก 20 ข้อ`, "ข้อเก่าต้องถูก 7 จาก 10", W.gateOpen ? "● พร้อมเข้าสอบ" : W.gateTried ? "รอวันจันทร์" : "ยังล็อกอยู่")}</ul>
+  <ul class="miss">${li(g.full, "สะสม RR ให้เต็มขั้น III", g.full ? `ครบแล้ว${p.stash ? ` และฝากไว้อีก ${p.stash} RR` : ""}` : `ตอนนี้ ${p.rr} จาก 300 RR ของแรงค์นี้`)}${li(g.ok, "4 รอบล่าสุดถูก 60% ขึ้นไป", sun ? `ตอนนี้ ${pct(g.avg)}` : "ยังไม่มีรอบที่นับ RR")}${li(C.ok, "ผ่านพื้นฐานของยาที่จะออกในด่าน", C.ok ? `ผ่านแล้ว ${C.topics} หัวข้อ มีเคสให้สอบ ${C.n} ข้อ` : `หัวข้อที่ผ่านแล้วมีเคส ${C.n} ข้อ ต้องมี ${Math.max(C.need, 1)} ข้อ ผ่านหัวข้อเพิ่มโดยทำรอบประจำสัปดาห์ให้ถูก 60%`)}${li(false, `สอบเคสและเนื้อหาลึก ถูก ${need} จาก 20 ข้อ`, "ออกเฉพาะหัวข้อที่ผ่านพื้นฐานแล้ว ของเก่าต้องถูก 70%", W.gateOpen ? "● พร้อมเข้าสอบ" : W.gateTried ? "รอวันจันทร์" : "ยังล็อกอยู่")}</ul>
   <div class="gap"><button class="go" data-a="start:gate" ${W.gateOpen ? "" : "disabled"}>เริ่มด่านเลื่อนแรงค์ →</button></div><p class="soft small" style="text-align:center;margin-top:10px">${W.gateTried ? "สัปดาห์นี้ลองแล้ว ลองใหม่ได้วันจันทร์" : "ไม่ผ่านก็ไม่เสีย RR"}</p>${rust ? `<p class="soft small" style="text-align:center;margin-top:8px">แนะนำก่อนเข้า: <button class="link" data-a="cards:pharm:rust">เคลียร์การ์ดที่เริ่มลืม ${rust} ใบ</button></p>` : ""}`;
 }
 const ICON = { lock: "M6 11h12v9H6zM9 11V8a3 3 0 016 0v3", open: "M6 11h12v9H6zM9 11V8a3 3 0 015.500-1.500", edit: "M5 19l1-4L16 5l3 3L9 18zM14 7l3 3", del: "M6 7h12M10 7V5h4v2M8 7l1 12h6l1-12" };
@@ -148,6 +154,7 @@ async function start(kind) {
   if (DB.state.live && !DB.state.live.area) return go("#/play");
   await keepDrill();
   const qs = R.buildRound(kind, S, lib);
+  if (!qs && kind === "gate") return say("ยังผ่านพื้นฐานไม่พอสำหรับด่านนี้");
   if (!qs) return say(`ต้องมีข้อสอบอย่างน้อย ${R.CFG.sizes[kind]} ข้อ นำเข้าชุดใหม่ก่อน`);
   await DB.setLive({ kind, day: W.day, at: Date.now(), qs, i: 0, ans: [], pick: null });
   go("#/play");
@@ -225,7 +232,7 @@ function cards() {
   if (C.i >= C.list.length) { const ok = C.res.filter(r => r[1]).length; return `<div class="res" style="margin:auto 0"><h1>ทวนครบ ${C.list.length} ใบ</h1><p class="soft">จำได้ ${ok} ใบ ที่เหลือจะกลับมาให้ทวนอีก</p></div><div class="foot">${btn("closeCards", "เสร็จแล้ว", "", "go")}${btn("cards:" + C.area, "ทวนอีกชุด")}</div>`; }
   const c = C.list[C.i];
   const rust = R.rustyCards(S, lib, W.day, C.area).length;
-  return `${rust || C.deck === "rust" ? seg([[`cards:${C.area}:next`, C.area === "pharm" ? "สอบรอบถัดไป" : "ชุดถัดไป", C.deck !== "rust"], [`cards:${C.area}:rust`, `เริ่มลืม (${rust})`, C.deck === "rust"]]) : ""}<div class="top"><span>${topicName(c.topic)}</span><span>${C.i + 1}/${C.list.length}</span></div><button class="flip ${C.open ? "on" : ""}" data-a="flip">${C.open ? `<small>${esc(c.front)}</small>` : ""}<p>${esc(C.open ? c.back : c.front)}</p><small>${C.open ? esc(c.src) + "<br>ปัดซ้าย ลืมแล้ว · ปัดขวา จำได้" : "ลองตอบในใจ แล้วแตะเพื่อพลิก"}</small></button>
+  return `${rust || C.deck === "rust" ? seg([[`cards:${C.area}:next`, C.area === "pharm" ? "ยาที่จะออกสอบ" : "ชุดถัดไป", C.deck !== "rust"], [`cards:${C.area}:rust`, `เริ่มลืม (${rust})`, C.deck === "rust"]]) : ""}<div class="top"><span>${topicName(c.topic)}</span><span>${C.i + 1}/${C.list.length}</span></div><button class="flip ${C.open ? "on" : ""}" data-a="flip">${C.open ? `<small>${esc(c.front)}</small>` : ""}<p>${esc(C.open ? c.back : c.front)}</p><small>${C.open ? esc(c.src) + "<br>ปัดซ้าย ลืมแล้ว · ปัดขวา จำได้" : "ลองตอบในใจ แล้วแตะเพื่อพลิก"}</small></button>
   <div class="foot" style="margin-top:0">${C.open ? `<div class="two">${btn("card:0", "ลืมแล้ว")}${btn("card:1", "จำได้", "", "go")}</div>` : btn("flip", "ดูคำตอบ", "", "go")}<button class="link" data-a="closeCards">พอแค่นี้</button></div>`;
 }
 async function saveCards() { const C = local.cards; if (C?.res.length && !C.saved) { C.saved = true; await log("cards", { day: W.day, res: C.res, ...(C.area === "pharm" ? {} : { area: C.area }) }); } }
@@ -355,7 +362,7 @@ function rivals() {
   <section class="sec"><h2>แรงค์เภสัชตอนนี้</h2>${n ? `<ul class="list">${[row(S.pos.pharm, "var(--ink)", "<b>คุณ</b>", right, total), ...V.map(r => row(r.pos, r.color, r.name, r.right, r.n))].sort((a, b) => b.pos - a.pos || b.ok - a.ok).map(x => x.html).join("")}</ul><p class="soft small" style="margin-top:12px">จาก ${n} รอบ ${total} ข้อ รอบซ้อมนับแค่ข้อที่ถูก ไม่นับ RR</p>` : `<p class="soft small">เริ่มแข่งเมื่อคุณทำข้อสอบเภสัชรอบแรก</p>`}
   <div class="gap">${btn("rivals:" + (on ? "off" : "on"), on ? "ซ่อนคู่แข่งตอนทำข้อสอบ" : "แสดงคู่แข่งตอนทำข้อสอบ")}</div></section>
   <section class="sec"><h2>ถ้าเล่นครบ 1 เดือน</h2><p class="soft small">${WEEKS} สัปดาห์แรกของซีซั่น สอบครบทุกรอบ ด้วยข้อสอบในเครื่องคุณและกติกาจริง</p><div id="rvm">${ready ? monthView() : `<p class="soft small">ต้องมีข้อสอบเภสัชอย่างน้อย ${R.CFG.sizes.gate} ข้อก่อน</p>`}</div></section>
-  <section class="sec"><details><summary>ทำให้แข่งกันแฟร์อย่างไร</summary><p class="small">AI จริงมีฐานข้อมูลและไม่ลืม คนจึงสู้ยาก คู่แข่งในเกมนี้เลยเป็นแบบจำลองคนเรียน ทุกคนทวนวันละ ${STUDY} เรื่องเท่ากัน จันทร์ถึงเสาร์ ต่างกันที่จำเก่ง ลืมช้า และวิเคราะห์แม่นแค่ไหน ข้อที่เคสซับซ้อนยิ่งพลาดง่าย</p>
+  <section class="sec"><details><summary>ทำให้แข่งกันแฟร์อย่างไร</summary><p class="small">AI จริงมีฐานข้อมูลและไม่ลืม คนจึงสู้ยาก คู่แข่งในเกมนี้เลยเป็นแบบจำลองคนเรียน ทุกคนทวนวันละ ${STUDY} เรื่องเท่ากัน จันทร์ถึงเสาร์ จากหัวข้อที่จะออกสอบและที่เคยออก ต่างกันที่จำเก่ง ลืมช้า และวิเคราะห์แม่นแค่ไหน ข้อที่เคสซับซ้อนยิ่งพลาดง่าย</p>
   <table class="v3"><tr><th>สมมติว่า</th>${RIVALS.map(r => `<th>${r.name}</th>`).join("")}</tr><tr><td>IQ ประมาณ</td>${RIVALS.map(r => `<td>${r.iq}</td>`).join("")}</tr><tr><td>รู้อยู่แล้ววันแรก</td>${RIVALS.map(r => `<td>${pct(r.know)}</td>`).join("")}</tr><tr><td>อ่านครั้งเดียวจำได้</td>${RIVALS.map(r => `<td>${pct(r.learn)}</td>`).join("")}</tr><tr><td>ลืมไปครึ่งหนึ่งใน</td>${RIVALS.map(r => `<td>${r.half} วัน</td>`).join("")}</tr><tr><td>วิเคราะห์เคสยากสุดพลาด</td>${RIVALS.map(r => `<td>${pct(r.slip * 4)}</td>`).join("")}</tr></table>
   <p class="soft small">ตัวเลขทั้งหมดเป็น<b>ค่าที่ Claude ประมาณ</b> IQ แปลงเป็นคะแนนสอบตรงๆ ไม่ได้ ใช้เป็นคู่ซ้อม ไม่ใช่การวัด IQ</p></details></section>`;
 }
@@ -434,8 +441,8 @@ const PARENT = { exam: "pharm", gate: "pharm", plan: "pharm", exams: "pharm", ar
 let lastRoute = null;
 function render() {
   const [r = "", arg] = location.hash.replace(/^#\/?/, "").split("/"), f = ROUTES[r] || home, full = r === "play" || r === "cards";
-  if (r !== "progress") local.credits = null; if (r !== "plan") { local.draft = null; local.week = null; } if (r !== "exam") local.mode = null;
-  W = R.focusWeek(R.weekState(S), lib); app.className = full ? "full" : ""; app.innerHTML = f(arg);
+  if (r !== "progress") local.credits = null; if (r !== "plan") { local.draft = null; local.week = null; }
+  W = R.focusWeek(R.weekState(S), lib, S); app.className = full ? "full" : ""; app.innerHTML = f(arg);
   $("#nav").innerHTML = full ? "" : `<nav aria-label="เมนูหลัก"><div>${TABS.map(([h, t, d]) => `<a href="#/${h}" ${(PARENT[r] ?? r) === h ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${t}</a>`).join("")}</div></nav>`;
   if (lastRoute !== location.hash) { if (!(r === "ranks" && lastRoute?.startsWith("#/ranks"))) scrollTo(0, 0); lastRoute = location.hash; }
 }
@@ -453,7 +460,7 @@ const ACT = {
   start, resume: () => go("#/play"), ans: i => answer(+i), next, leave: () => go("#/"), closeUp: h => { $("#over").innerHTML = ""; if (h) { local.result = null; go("#/"); } },
   closeRes: a => { local.result = null; go(home4(a)); }, dropLive: async a => { await DB.setLive(null); go(home4(a)); },
   flag: async id => { await log("flag", { qid: id, off: !!S.flags[id] }); say(S.flags[id] ? "จดไว้ในคลังแล้ว ข้อนี้จะไม่ออกอีก" : "ยกเลิกแล้ว"); render(); },
-  cards: async (a, d) => { await saveCards(); startCards(a, d); render(); }, mode: m => { local.mode = m; render(); }, hide: async (...k) => { await log("hide", { key: k.join(":"), day: W.day }); render(); say("ซ่อนไว้ 4 สัปดาห์"); }, drill: startDrill, flip: () => { local.cards.open = !local.cards.open; render(); },
+  cards: async (a, d) => { await saveCards(); startCards(a, d); render(); }, hide: async (...k) => { await log("hide", { key: k.join(":"), day: W.day }); render(); say("ซ่อนไว้ 4 สัปดาห์"); }, drill: startDrill, flip: () => { local.cards.open = !local.cards.open; render(); },
   card: async ok => { const C = local.cards; C.res.push([C.list[C.i].id, +ok]); C.i++; C.open = false; if (C.i >= C.list.length) await saveCards(); render(); },
   closeCards: async () => { const a = local.cards?.area; await saveCards(); local.cards = null; go(home4(a)); },
   pause: async () => { await log("pause", { week: W.week, off: W.paused }); render(); },

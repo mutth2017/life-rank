@@ -2,7 +2,7 @@
 // ไม่ใช่ AI ออนไลน์และไม่มีค่าใช้จ่าย เป็นแบบจำลองคนเรียน: ต้องอ่านก่อนถึงจะรู้ ลืมได้ และวิเคราะห์เคสพลาดได้
 // ค่าความเก่งทั้งหมดในไฟล์นี้คือค่าที่ Claude ประมาณ [C] IQ แปลงเป็นคะแนนสอบตรงๆ ไม่ได้
 // คำนวณใหม่จากรอบที่เล่นจริงทุกครั้ง ไม่บันทึกอะไร จึงเห็นผลเดียวกันทุกเครื่องและไม่กระทบแรงค์ของผู้เล่น
-import { CFG, addDays, applyRR, buildRound, derive, diffDays, dow, gateResult, rrOf, ruleAt, weekOf } from "./rules.js";
+import { CFG, addDays, applyRR, buildRound, derive, diffDays, dow, gateResult, isWeekly, rrOf, ruleAt, weekOf, weekTopics } from "./rules.js";
 import { VERSIONS } from "./versions.js";
 
 // know = โอกาสที่รู้ข้อนั้นอยู่แล้ววันแรก, learn = อ่านครั้งเดียวแล้วจำได้, half = จำได้ครึ่งหนึ่งหลังกี่วัน, grow = ทวนแล้วจำนานขึ้นกี่เท่า
@@ -13,7 +13,7 @@ const MIND = {
   genius: { iq: 140, know: 0.6, learn: 0.88, half: 20, grow: 2.6, slip: 0.03, guess: 0.46 },
 };
 export const RIVALS = VERSIONS.map(({ id, name, color }) => ({ id, name, color, ...MIND[id] }));
-export const STUDY = 8;                                   // ทุกคนทวนวันละ 8 เรื่องเท่ากัน จันทร์ถึงเสาร์
+export const STUDY = CFG.dailyCards;                      // ทุกคนทำเควสต์ประจำวันเท่ากัน จันทร์ถึงเสาร์
 const MAX_HALF = 365;
 
 // สุ่มแบบกำหนดผลได้จากข้อความ: ข้อเดิม วันเดิม คนเดิม ได้ผลเดิมเสมอ
@@ -83,7 +83,7 @@ export function race(S, lib, live = null) {
       }
       const qs = sit(m, round.qs, day, `${kind}${i}`, lib), right = qs.filter(q => q.ok).length; let rr = 0;
       if (counts && kind === "gate") { if (ready() && tried !== weekOf(day)) gate(qs, day); }
-      else if (counts) { const rule = ruleAt(day); rr = rrOf(right, qs.length, rule); p = applyRR(p, rr, rule); if (kind === "sun") suns.push(right / qs.length); }
+      else if (counts) { const rule = ruleAt(day); rr = rrOf(right, qs.length, rule); p = applyRR(p, rr, rule); if (isWeekly(round)) suns.push(right / qs.length); }
       events.push(toEvent(qs, kind, day, events.length + 1, lib));
       done.push({ kind, day, n: qs.length, right, rr, qs });
     });
@@ -94,24 +94,26 @@ export function race(S, lib, live = null) {
 const noonOf = day => { const [y, m, d] = day.split("-").map(Number); return +new Date(y, m - 1, d, 12); };
 
 // ---------- ให้คู่แข่งเล่นเองครบ 1 เดือน ----------
-// 4 สัปดาห์แรกของซีซั่น: รอบอิสระวันพุธ รอบวันอาทิตย์ และด่านถ้าเปิด จัดข้อสอบด้วย buildRound ตัวเดียวกับผู้เล่น
+// 4 สัปดาห์แรกของซีซั่น: รอบประจำสัปดาห์วันอาทิตย์ และด่านถ้าเปิด จัดข้อสอบด้วย buildRound ตัวเดียวกับผู้เล่น
 export const WEEKS = 4;
 export function month(r, lib, seed) {
-  const start = CFG.seasonStart, bank = lib.questions.filter(q => q.area === "pharm"), m = newMind(r, `${r.id}|${seed}`, start), events = [], rounds = [];
+  const start = CFG.seasonStart, bank = lib.questions.filter(q => q.area === "pharm"), m = newMind(r, `${r.id}|${seed}`, start), seen = new Set(), events = [], rounds = [];
   const play = (kind, day) => {
-    study(m, bank, day);
-    const now = noonOf(day), S = derive(events, now), open = kind !== "gate" || gateOpen(S);
+    const now = noonOf(day), S = derive(events, now);
+    weekTopics(S, lib, day).forEach(t => seen.add(t));      // ทวนหัวข้อของสัปดาห์และหัวข้อที่เคยออกแล้ว เหมือนการ์ดของผู้เล่น
+    study(m, bank.filter(q => seen.has(q.topic)), day);
+    const open = kind !== "gate" || gateOpen(S);
     const qs = open && buildRound(kind, S, lib, now, stream(`${m.seed}|${day}|${kind}`)); if (!qs) return;
     const a = sit(m, qs, day, kind + day, lib);
     events.push({ ...toEvent(a, kind, day, events.length + 1, lib), t: now + events.length }); rounds.push({ kind, day, qs: a, right: a.filter(q => q.ok).length, n: a.length });
   };
-  for (let w = 0; w < WEEKS; w++) { const d = addDays(start, w * 7); play("gate", d); play("free", addDays(d, 2)); play("sun", addDays(d, 6)); }
+  for (let w = 0; w < WEEKS; w++) { const d = addDays(start, w * 7); play("gate", d); play("sun", addDays(d, 6)); }
   const S = derive(events, noonOf(addDays(start, WEEKS * 7)));
   return { pos: S.pos.pharm, rounds };
 }
-function gateOpen(S) { const sun = S.rounds.filter(r => r.kind === "sun").slice(-4); return S.pharm.rr >= CFG.rankSpan && S.pharm.tier < 8 && sun.length > 0 && sun.reduce((a, r) => a + r.right / r.n, 0) / sun.length >= CFG.gateAvg; }
+function gateOpen(S) { const sun = S.rounds.filter(isWeekly).slice(-4); return S.pharm.rr >= CFG.rankSpan && S.pharm.tier < 8 && sun.length > 0 && sun.reduce((a, r) => a + r.right / r.n, 0) / sun.length >= CFG.gateAvg; }
 // RR สูงสุดที่กติกาให้ได้ใน 1 เดือน ถูกครบทุกข้อ
-export const monthMax = () => { const rule = ruleAt(CFG.seasonStart); return WEEKS * (rrOf(CFG.sizes.free, CFG.sizes.free, rule) + rrOf(CFG.sizes.sun, CFG.sizes.sun, rule)); };
+export const monthMax = () => { const rule = ruleAt(CFG.seasonStart); return WEEKS * rrOf(CFG.sizes.sun, CFG.sizes.sun, rule); };
 export const monthReady = lib => lib.questions.filter(q => q.area === "pharm").length >= CFG.sizes.gate;
 // เล่นซ้ำหลายครั้งเพราะครั้งเดียวมีดวงปน: คืนค่ากลาง ช่วงที่ 8 ใน 10 ครั้งตกอยู่ และสาเหตุที่พลาด
 export async function monthStats(lib, runs = 60, pause = null) {
