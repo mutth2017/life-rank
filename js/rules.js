@@ -29,6 +29,8 @@ const RULE_1 = {
 };
 export const RULES = [
   RULE_1,
+  // [ผู้เล่น 27 ธ.ค. 2026] สอบเหลือสัปดาห์ละรอบ จึงได้ RR 1.5 เท่า: ถูก 10 = +15, 15 = +23, 20 = +33 ส่วนที่หักเท่าเดิม 9 = -1
+  { ...RULE_1, from: "2026-12-28", rr: (right, n) => { const v = RULE_1.rr(right, n); return v > 0 ? Math.round(v * 1.5) : v; } },
 ];
 export const ruleAt = (day, rules = RULES) => rules.filter(r => r.from <= day).at(-1) || rules[0];
 // สัดส่วน [ใหม่หรือวิชาที่จะสอบ, เทอม 2 ที่เรียนแล้ว, เทอม 1] เทอม 1 อยู่ที่ 20-30% เสมอ [ผู้เล่น]
