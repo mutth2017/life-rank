@@ -205,10 +205,11 @@ export function libraryOf(packs, S) {
   for (const p of packs) { if ((S.packsOff[p.id] || 0) >= p.rev) continue; if (!best[p.id] || best[p.id].rev < p.rev) best[p.id] = p; }
   const L = { packs: Object.values(best), topics: {}, subjects: {}, questions: [], cards: [], books: [], byId: {} };
   for (const p of L.packs) {
-    const data = p.data;
+    const data = p.data, qCore = (data.questions || []).some(q => q.core), cCore = (data.cards || []).some(c => c.core);
+    // พื้นฐาน: ชุดที่ติดป้าย core ใช้ป้าย ชุดที่ไม่มีป้าย (ชุดเก่า, CSV) ใช้ระดับแทน
     for (const t of data.topics || []) { L.topics[t.id] = t; L.subjects[t.subject] = { term: t.term, area: data.area }; }
-    for (const q of data.questions || []) { const x = { ...q, area: data.area, subject: L.topics[q.topic].subject, term: L.topics[q.topic].term }; L.questions.push(x); L.byId[q.id] = x; }
-    for (const c of data.cards || []) L.cards.push({ ...c, area: data.area, subject: L.topics[c.topic].subject, term: L.topics[c.topic].term });
+    for (const q of data.questions || []) { const x = { ...q, basic: qCore ? !!q.core : (q.lv || 2) < CFG.caseLv, area: data.area, subject: L.topics[q.topic].subject, term: L.topics[q.topic].term }; L.questions.push(x); L.byId[q.id] = x; }
+    for (const c of data.cards || []) L.cards.push({ ...c, basic: cCore ? !!c.core : true, area: data.area, subject: L.topics[c.topic].subject, term: L.topics[c.topic].term });
     for (const b of data.books || []) L.books.push({ ...b, area: b.area || data.area });
   }
   return L;
@@ -254,7 +255,7 @@ export const focusWeek = (w, lib, S) => {
   return { ...w, examWeek: w.examWeek && lib.subjects[w.exam.subject]?.area === "pharm", ...(c ? { cases: c, gateOpen: w.gateOpen && c.ok } : {}) };
 };
 // ---------- พื้นฐานกับเคส [ผู้เล่น] ----------
-export const isCase = q => (q.lv || 2) >= CFG.caseLv;
+export const isCase = q => !q.basic && (q.lv || 2) >= CFG.caseLv;   // ออกในด่าน ส่วน q.basic ออกในรอบประจำสัปดาห์
 export function topicsPassed(S) {                        // หัวข้อที่ผ่านพื้นฐานจากรอบที่นับ RR แล้ว
   const by = {}; for (const r of S.rounds) if (isWeekly(r) && r.day >= S.start) { const t = {}; for (const [, ok, , topic] of r.qs) { (t[topic] ||= [0, 0])[0]++; t[topic][1] += ok ? 1 : 0; } for (const k in t) (by[k] ||= []).push(t[k]); }
   return new Set(Object.keys(by).filter(k => { const L = by[k].slice(-2), n = L.reduce((a, x) => a + x[0], 0); return n >= CFG.topicMin && L.reduce((a, x) => a + x[1], 0) / n >= CFG.topicPass; }));
@@ -269,7 +270,7 @@ export function weekTopics(S, lib, day) {
   const week = weekOf(day), past = { ...S, rounds: S.rounds.filter(r => r.day < week), topics: {} };
   for (const r of past.rounds) for (const [, ok, , topic, subject] of r.qs) { const T = past.topics[topic] ||= { subject, first: r.day, n: 0, ok: 0 }; T.n++; T.ok += ok ? 1 : 0; T.day = r.day; }
   const plan = planOf(past, lib, week).list.map(x => x.subject), ex = nextExam(S, week), focus = ex && diffDays(week, ex.day) <= 13 && lib.subjects[ex.subject]?.area === "pharm" ? ex.subject : null, seen = {};
-  for (const q of lib.questions) if (q.area === "pharm" && !isCase(q)) (seen[q.topic] ||= { id: q.topic, subject: q.subject, term: q.term, i: Object.keys(seen).length });
+  for (const q of lib.questions) if (q.area === "pharm" && q.basic) (seen[q.topic] ||= { id: q.topic, subject: q.subject, term: q.term, i: Object.keys(seen).length });
   const L = Object.values(seen).map(t => {
     const T = past.topics[t.id], fresh = t.term >= S.settings.term && !(T && diffDays(T.first, week) >= CFG.oldAfterDays);
     const score = (T ? (1 - T.ok / T.n) * 25 + Math.min(diffDays(T.day, week), 28) * 0.6 : 30 - t.i * 0.01) + (t.subject === focus ? 100 : plan.includes(t.subject) ? 40 : 0);
@@ -294,7 +295,8 @@ export function buildRound(kind, S, lib, now = Date.now(), rnd = Math.random) {
   const w = focusWeek(weekState(S, now), lib), n = CFG.sizes[kind], mix = mixFor(kind, w), day = w.day;
   const all = lib.questions.filter(q => q.area === "pharm" && !S.flags[q.id]), gate = kind === "gate", pass = gate && topicsPassed(S);
   if (gate && !caseStock(S, lib).ok) return null;
-  let bank = all.filter(q => gate ? isCase(q) && pass.has(q.topic) : !isCase(q));
+  let bank = all.filter(q => gate ? isCase(q) && pass.has(q.topic) : q.basic);
+  if (!gate && bank.length < n) bank = all.filter(q => !isCase(q));
   if (bank.length < n) bank = gate ? all.filter(q => pass.has(q.topic)) : all;
   if (bank.length < n) return null;
   const topics = new Set(gate ? [] : weekTopics(S, lib, day));
@@ -336,8 +338,8 @@ export function pickCards(S, lib, now = Date.now(), n = 12, rnd = Math.random, a
   const pool = lib.cards.filter(c => c.area === area), used = new Set();
   const fresh = area === "pharm" ? null : new Set(pool.filter(c => !S.cards[c.id]).slice(0, 15).map(c => c.id));   // ด้านอื่นเปิดการ์ดใหม่ตามลำดับ
   const w = c => { const s = S.cards[c.id]; return !s ? (!fresh || fresh.has(c.id) ? 1 : 0.0001) : s.due <= day ? (s.box === 0 ? 3 : 1.5) : 0.02; };
-  const review = c => topicRusty(S.topics[c.topic]) || S.cards[c.id]?.box === 0;
-  const next = pool.filter(c => topics.has(c.topic));
+  const review = c => (c.basic && topicRusty(S.topics[c.topic])) || S.cards[c.id]?.box === 0;
+  const next = pool.filter(c => c.basic && topics.has(c.topic));
   const out = [...draw(pool.filter(review), Math.round(n * 0.3), w, used, rnd)];
   out.push(...draw(next.length ? next : pool, n - out.length, w, used, rnd));
   if (out.length < n) out.push(...draw(pool, n - out.length, w, used, rnd));
@@ -345,11 +347,11 @@ export function pickCards(S, lib, now = Date.now(), n = 12, rnd = Math.random, a
 }
 export function readiness(S, lib, day) {
   const topics = new Set(weekTopics(S, lib, day));
-  let c = lib.cards.filter(x => topics.has(x.topic)); if (!c.length) c = lib.cards.filter(x => x.area === "pharm");
+  let c = lib.cards.filter(x => x.basic && topics.has(x.topic)); if (!c.length) c = lib.cards.filter(x => x.area === "pharm");
   return c.length ? c.filter(x => S.cards[x.id]?.box >= 1 && S.cards[x.id].due > day).length / c.length : null;
 }
 export function stock(S, lib) {
-  const q = lib.questions.filter(x => x.area === "pharm" && !isCase(x)), fresh = q.filter(x => !S.qs[x.id]).length;
+  const q = lib.questions.filter(x => x.area === "pharm" && x.basic), fresh = q.filter(x => !S.qs[x.id]).length;
   return { all: q.length, fresh, weeks: Math.floor(fresh / CFG.sizes.sun) };   // พื้นฐานเท่านั้น สัปดาห์ละ 1 รอบ
 }
 
