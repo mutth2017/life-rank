@@ -263,6 +263,12 @@ function practice(k, vg) {
   ${vg && q.length >= vg ? btn(`drill:${k}:${vg}`, `สุ่มทดสอบ ${Math.min(R.CFG.vocab, vg)} คำ`, `จาก ${vg} คำแรก ผ่านที่ 80%`) : ""}</div>
   ${d.length ? `<ul class="list">${d.map(x => `<li class="row"><span>${x.vocab ? KIND.vocab : KIND.drill}<small>${D(x.day)}</small></span><span>${x.right}/${x.n}${x.vocab && R.vocabPassed(x) ? ` <b class="good">ผ่าน</b>` : ""}</span></li>`).join("")}</ul>` : ""}</section>`;
 }
+// กิจกรรมที่ Cypher OS ส่งมาเอง แสดงเป็นหลักฐานเท่านั้น ไม่เปลี่ยน RR
+function cypherLog(area) {
+  const from = R.addDays(W.day, -6), all = DB.state.events.filter(e => e.type === "ext" && e.src === "cypher" && e.day >= from && (!area || e.area === area)).sort((a, b) => b.t - a.t);
+  if (!all.length) return "";
+  return `<section class="sec"><h2>จาก Cypher OS · 7 วันล่าสุด</h2><p class="soft small">${all.length} รายการ ซิงก์ให้อัตโนมัติ ใช้เป็นหลักฐานได้ ไม่นับ RR</p><ul class="list">${all.slice(0, 8).map(e => `<li class="row"><span>${esc(e.label)}<small>${D(e.day)}</small></span><b>+${+e.points || 0}</b></li>`).join("")}</ul></section>`;
+}
 function area(k) {
   const A = AREAS[k]; if (!A || A.quiz) { location.replace("#/"); return ""; }
   const n = S.checks[k].length, L = LADDER[k], cur = L[n], from = Math.max(0, Math.min(L.length - 3, Math.floor(n / 3) * 3)), M = S.measures.filter(m => m.area === k), books = lib.books.filter(b => b.area === k), tips = books.filter(b => b.author === "-" && S.books[b.id] !== 3), book = books.find(b => b.author !== "-" && S.books[b.id] !== 3), read = books.filter(b => S.books[b.id] === 3);
@@ -271,6 +277,7 @@ function area(k) {
   <section class="sec"><h2>${n >= L.length ? "ผ่านเป้าที่วางไว้ครบแล้ว" : from >= 24 ? `ช่วงสุดท้ายของ ${TIERS[8]}` : `เส้นทางสู่ ${TIERS[Math.floor(from / 3) + 1]}`}</h2><ol class="path">${L.slice(from, from + 3).map(([t, how], i) => { const x = from + i, done = S.checks[k][x]; return `<li class="${x < n ? "ok" : x === n ? "cur" : ""} ${i === 2 ? "gate" : ""}"><b>${i === 2 ? "ด่าน: " : ""}${esc(t)}</b><small>${done ? `ผ่าน ${D(done.day)}${done.note ? ` · ${esc(done.note)}` : ""}` : esc(how)}</small></li>`; }).join("")}</ol>
   ${cur ? `<form data-f="check" data-k="${k}"><label>หลักฐานหรือตัวเลขที่ได้<input name="note" maxlength="200" required value="${esc(proof)}" placeholder="เช่น ค่าที่วัด วันที่ หรือลิงก์คลิป"></label><button class="go">ผ่านเป้า “${esc(cur[0])}”</button></form>` : `<div class="note">ถึง ${TIERS[8]} 3 แล้ว ครบทุกเป้าของด้านนี้</div>`}
   ${n ? `<button class="link" data-a="undoCheck:${k}">กดผิด ย้อนเป้าล่าสุด</button>` : ""}</section>
+  ${cypherLog(k)}
   ${practice(k, vg)}
   <section class="sec"><h2>บันทึกค่าที่วัดได้</h2><form data-f="measure" data-k="${k}"><label>วัดอะไร<select name="label">${A.measure.map(m => `<option>${esc(m)}</option>`).join("")}</select></label><label>ค่า<input name="value" type="number" step="any" inputmode="decimal" required></label><button>บันทึก</button></form>
   ${M.length ? A.measure.filter(l => M.some(m => m.label === l)).map(l => { const v = M.filter(m => m.label === l), a = v[0], b = v.at(-1); return `<ul class="list"><li class="row"><span>${esc(l)}<small>${v.length > 1 ? `วันแรก ${a.value} (${D(a.day)})` : D(a.day)}</small></span><b>${b.value}${v.length > 1 ? ` <span class="soft">(${sign(+(b.value - a.value).toFixed(1))})</span>` : ""}</b></li></ul>`; }).join("") : ""}</section>
@@ -294,7 +301,7 @@ function progress() {
   const old28 = R.accuracy(S.rounds.filter(r => R.diffDays(r.day, W.day) <= 28), "old"), T = Object.entries(S.topics).sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n);
   const c = local.credits ||= { ...S.credits }, sum = AREA_IDS.reduce((a, k) => a + c[k], 0), same = AREA_IDS.every(k => c[k] === S.credits[k]);
   return `<h1>จัดอันดับ</h1><div style="height:12px"></div>${seg([["#/progress", "ภาพรวม", true], ["#/coach", "วิเคราะห์รายเดือน", false]])}
-  ${rankRow(S.overall, "แรงค์รวม")}${bar(S.overall % 100 / 100)}<p><a href="#/rivals">แข่งกับ AI 3 คน</a></p><p><a href="#/versions">เทียบกับตัวเอง 3 เวอร์ชัน</a></p><p><a href="#/ranks">ดูตราครบ 9 ขั้น</a></p>
+  ${rankRow(S.overall, "แรงค์รวม")}${bar(S.overall % 100 / 100)}${cypherLog()}<p><a href="#/rivals">แข่งกับ AI 3 คน</a></p><p><a href="#/versions">เทียบกับตัวเอง 3 เวอร์ชัน</a></p><p><a href="#/ranks">ดูตราครบ 9 ขั้น</a></p>
   ${S.hist.length ? mainChart() + `<details style="margin-top:10px"><summary>ดูเป็นตาราง</summary><table><tr><th>วันที่</th><th>แรงค์รวม</th></tr>${series(h => h.overall).slice(1).slice(-20).reverse().map(([d, v]) => `<tr><td>${D(d)}</td><td>${R.rankName(v)} · ${Math.floor(v % 100)} RR</td></tr>`).join("")}</table></details>` : `<p class="soft small">กราฟจะขึ้นหลังสอบรอบแรกหรือผ่านเป้าแรก</p>`}
   <section class="sec"><div class="row"><h2>6 ด้าน</h2><span class="soft small">หน่วยกิต</span></div>
   ${AREA_IDS.map(k => { const r = R.rankAt(S.pos[k]), full = k === "pharm" && W.gate.full; return `<div class="arow">${gem(r.tier, r.step)}<a href="#/${k === "pharm" ? "pharm" : "area/" + k}">${AREAS[k].name}<small>${R.rankName(S.pos[k])}${k === "pharm" ? ` · ${full ? 100 : r.rr} RR` : ""}</small>${bar(k === "pharm" ? (full ? 1 : r.rr / 100) : S.checks[k].length % 3 / 3, AREAS[k].color)}</a><div class="cr"><button data-a="cr:${k}:-1" aria-label="ลด${AREAS[k].name}" ${c[k] <= 1 ? "disabled" : ""}>−</button><output>${c[k]}</output><button data-a="cr:${k}:1" aria-label="เพิ่ม${AREAS[k].name}" ${c[k] >= 6 ? "disabled" : ""}>+</button></div></div>`; }).join("")}
