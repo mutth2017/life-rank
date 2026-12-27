@@ -13,7 +13,7 @@ const MIND = {
   genius: { iq: 140, know: 0.6, learn: 0.88, half: 20, grow: 2.6, slip: 0.03, guess: 0.46 },
 };
 export const RIVALS = VERSIONS.map(({ id, name, color }) => ({ id, name, color, ...MIND[id] }));
-export const STUDY = CFG.dailyCards;                      // ทุกคนทำเควสต์ประจำวันเท่ากัน จันทร์ถึงเสาร์
+export const STUDY = 12;                                  // ทุกคนทำเควสต์ประจำวันเท่ากัน จันทร์ถึงเสาร์
 const MAX_HALF = 365;
 
 // สุ่มแบบกำหนดผลได้จากข้อความ: ข้อเดิม วันเดิม คนเดิม ได้ผลเดิมเสมอ

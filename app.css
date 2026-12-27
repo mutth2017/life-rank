@@ -122,7 +122,7 @@ table{width:100%;border-collapse:collapse;font-size:16px}td,th{text-align:left;p
 .card{border:1px solid var(--line);border-radius:var(--r);background:var(--raise);padding:16px;margin-top:12px}.card .row{align-items:flex-start}.card p{margin-top:6px}
 .quests{display:grid;margin-top:14px;border-top:1px solid var(--line)}
 .quests a,.quests button{display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;text-decoration:none;border:0;border-bottom:1px solid var(--line);border-radius:0;padding:14px 0;min-height:64px;font:600 17px/1.4 var(--head);width:100%}
-.quests small{display:block;font:400 14px/1.5 var(--body);color:var(--soft)}.quests i{font-style:normal;color:var(--gold-ink)}
+.quests small{display:block;font:400 14px/1.5 var(--body);color:var(--soft)}.quests button>:last-child:not(:first-child),.quests a>:last-child:not(:first-child){flex:none;white-space:nowrap}.quests i{font-style:normal;color:var(--gold-ink)}
 .fore{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:12px;font-size:14px;color:var(--soft)}.fore b{color:var(--ink)}
 .flip{border:1px solid var(--line);perspective:900px;touch-action:pan-y}.flip.on>*{animation:flip .45s cubic-bezier(.2,.7,.2,1) both}
 @keyframes flip{from{transform:rotateY(-88deg);opacity:.2}}

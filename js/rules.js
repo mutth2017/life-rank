@@ -10,7 +10,7 @@ export const CFG = {
   gateAvg: 0.6,                                        // [C] เกณฑ์เปิดด่าน มีผลกับปัจจุบันเท่านั้น
   caseLv: 3,                                           // [ผู้เล่น] รอบเก็บ RR ออกพื้นฐานยา (ระดับ 1-2) ระดับ 3 ขึ้นไปเก็บไว้ด่านเลื่อนแรงค์
   topicPass: 0.6, topicMin: 3,                         // [C] หัวข้อที่ "ผ่านพื้นฐานแล้ว": รอบล่าสุด 2 รอบถูก 60% ขึ้นไป จากอย่างน้อย 3 ข้อ
-  weekTopics: 4, dailyCards: 12,                       // [C] หัวข้อต่อสัปดาห์ และเควสต์การ์ดต่อวัน
+  weekTopics: 4, cardSets: 3,                          // [C] หัวข้อต่อสัปดาห์ / [ผู้เล่น] การ์ดของสัปดาห์แบ่งดู 3 วัน
   oldAfterDays: 14, repeatDays: 28,                    // [C]
   curTerm: 2,                                          // เทอมเริ่มต้น (ปี 3 เทอม 2) ขึ้นเทอมใหม่ในหน้าตั้งค่า ไม่ต้องแก้ที่นี่
   drill: 10, vocab: 30, vocabPass: 0.8,                // [C] ฝึกด้านอื่น และสุ่มทดสอบคำศัพท์
@@ -136,8 +136,10 @@ export function derive(events, now = Date.now(), rules = RULES) {
       case "cards":
         if (!e.area) S.cardDays[e.day] = (S.cardDays[e.day] || 0) + e.res.length;   // ปฏิทินในหน้าเภสัช
         for (const [id, ok] of e.res) {
-          const box = ok ? Math.min(5, (S.cards[id]?.box || 0) + 1) : 0;
-          S.cards[id] = { box, due: addDays(e.day, [0, 1, 3, 7, 14, 30][box]) };
+          const c = S.cards[id];
+          if (ok && c?.box && c.due > e.day) { c.day = e.day; continue; }      // ทวนก่อนกำหนดกี่รอบก็ได้ ไม่ทำให้ระยะทวนยืดเกินจริง
+          const box = ok ? Math.min(5, (c?.box || 0) + 1) : 0;
+          S.cards[id] = { box, due: addDays(e.day, [0, 1, 3, 7, 14, 30][box]), day: e.day };
         }
         break;
       case "check": S.checks[e.area].push(e); settle(e, e.area); break;
@@ -203,7 +205,8 @@ export function weekState(S, now = Date.now()) {
 export function libraryOf(packs, S) {
   const best = {};
   for (const p of packs) { if ((S.packsOff[p.id] || 0) >= p.rev) continue; if (!best[p.id] || best[p.id].rev < p.rev) best[p.id] = p; }
-  const L = { packs: Object.values(best), topics: {}, subjects: {}, questions: [], cards: [], books: [], byId: {} };
+  // เรียงตามรหัสชุดเสมอ ไม่งั้นลำดับหัวข้อจะเปลี่ยนตามลำดับที่นำเข้า แล้วหัวข้อของสัปดาห์สลับหลังเปิดแอปใหม่หรือต่างเครื่อง
+  const L = { packs: Object.values(best).sort((a, b) => a.id < b.id ? -1 : 1), topics: {}, subjects: {}, questions: [], cards: [], books: [], byId: {} };
   for (const p of L.packs) {
     const data = p.data, qCore = (data.questions || []).some(q => q.core), cCore = (data.cards || []).some(c => c.core);
     // พื้นฐาน: ชุดที่ติดป้าย core ใช้ป้าย ชุดที่ไม่มีป้าย (ชุดเก่า, CSV) ใช้ระดับแทน
@@ -312,6 +315,8 @@ export function buildRound(kind, S, lib, now = Date.now(), rnd = Math.random) {
   const focus = w.examWeek && kind !== "gate" ? w.exam.subject : null;
   const isFocus = q => focus ? q.subject === focus : ageOf(q, S, day) === "new";
   const pools = [bank.filter(isFocus), bank.filter(q => !isFocus(q) && ageOf(q, S, day) === "old2"), bank.filter(q => !isFocus(q) && ageOf(q, S, day) === "old1"), bank];
+  // ออกเฉพาะหัวข้อที่มีการ์ดให้ดูแล้ว: ของสัปดาห์นี้และของเก่าที่เคยออก เว้นแต่ข้อกลุ่มนั้นมีไม่พอ (เช่น ยังไม่เคยสอบของเทอมก่อนเลย)
+  if (!gate) pools.forEach((p, i) => { const k = p.filter(q => topics.has(q.topic) || S.topics[q.topic]); if (k.length >= (i < 3 ? mix[i] : n)) pools[i] = k; });
   const used = new Set(); let out = [];
   pools.slice(0, 3).forEach((p, i) => out.push(...draw(p, mix[i], weight, used, rnd)));
   for (const p of pools) if (out.length < n) out.push(...draw(p, n - out.length, weight, used, rnd));
@@ -331,18 +336,36 @@ export function buildDrill(area, S, lib, vocab = 0, now = Date.now(), rnd = Math
   return draw(bank, n, weight, new Set(), rnd).map(q => ({ id: q.id, age: S.qs[q.id] ? "old" : "new", opts: shuffle([q.ans, ...shuffle(q.wrong, rnd).slice(0, 3)], rnd) }));
 }
 // การ์ดที่เริ่มลืม: เคยตอบว่าลืม ถึงกำหนดทวนแล้ว หรืออยู่ในหัวข้อขึ้นสนิม
-export const rustyCards = (S, lib, day, area = "pharm") => lib.cards.filter(c => { const s = S.cards[c.id]; return c.area === area && (s ? s.box === 0 || s.due <= day : topicRusty(S.topics[c.topic])); });
-export function pickCards(S, lib, now = Date.now(), n = 12, rnd = Math.random, area = "pharm", deck = "next") {
+export const rustyCards = (S, lib, day, area = "pharm") => lib.cards.filter(c => { const s = S.cards[c.id]; return c.area === area && (s ? s.box === 0 || s.due <= day : c.basic && topicRusty(S.topics[c.topic])); });
+// การ์ดของสัปดาห์ แบ่ง 3 ชุดตามลำดับหัวข้อ ดูครบ 3 ชุด = เจอทุกเรื่องที่ข้อสอบของหัวข้อสัปดาห์นี้ถาม (ข้อ core ทุกข้อผูกกับการ์ดที่ช่อง card)
+export function weekDeck(S, lib, now = Date.now()) {
+  const w = weekState(S, now), topics = weekTopics(S, lib, w.quizWeek), cards = topics.flatMap(t => lib.cards.filter(c => c.area === "pharm" && c.basic && c.topic === t));
+  // นับว่าดูแล้วตั้งแต่สอบรอบก่อน ก่อนเปิดซีซั่นนับทั้งหมด
+  const last = S.rounds.filter(r => isWeekly(r) && r.day >= S.start).at(-1)?.day, since = w.pre ? "" : last >= addDays(w.quizWeek, -7) ? last : w.day < w.quizWeek ? w.day : w.quizWeek;
+  const seen = c => !!S.cards[c.id] && S.cards[c.id].day >= since, k = CFG.cardSets;
+  const sets = Array.from({ length: k }, (_, i) => cards.slice(Math.round(i * cards.length / k), Math.round((i + 1) * cards.length / k))).filter(s => s.length)
+    .map(s => ({ cards: s, seen: s.filter(seen).length, done: s.every(seen), today: s.some(c => S.cards[c.id]?.day === w.day) }));
+  const at = sets.findIndex(s => !s.done), todo = at < 0 ? [] : sets[at].cards.filter(c => !seen(c));
+  return { topics, cards, sets, at, todo, seen: cards.filter(seen).length, forgot: cards.filter(c => seen(c) && S.cards[c.id].box === 0), left: sets.some(s => s.done && s.today) ? 0 : todo.length };
+}
+// ชุดการ์ดเภสัชที่เปิดได้ทุกเมื่อ: next = ชุดที่ยังดูไม่ครบ, 1-3, week, forgot, rust, topic
+export function pharmDeck(S, lib, now, deck, arg, rnd = Math.random) {
+  const D = weekDeck(S, lib, now);
+  if (deck === "next") return D.at < 0 ? shuffle(D.cards, rnd) : D.todo;
+  if (deck === "set") { const s = D.sets[+arg - 1]; return !s ? [] : s.done ? shuffle(s.cards, rnd) : s.cards.filter(c => !(D.at === +arg - 1) || D.todo.includes(c)); }
+  if (deck === "week") return shuffle(D.cards, rnd);
+  if (deck === "forgot") return shuffle(D.forgot, rnd);
+  if (deck === "topic") return lib.cards.filter(c => c.area === "pharm" && c.basic && c.topic === arg);
+  return pickCards(S, lib, now, 12, rnd, "pharm", "rust");
+}
+// ด้านอื่น สุ่มทีละ n ใบ
+export function pickCards(S, lib, now = Date.now(), n = 12, rnd = Math.random, area = "zh", deck = "next") {
   if (deck === "rust") return shuffle(rustyCards(S, lib, dayOf(now), area), rnd).sort((a, b) => (S.cards[a.id]?.box ?? 0) - (S.cards[b.id]?.box ?? 0)).slice(0, n);
-  const day = dayOf(now), topics = new Set(weekTopics(S, lib, weekState(S, now).quizWeek));
-  const pool = lib.cards.filter(c => c.area === area), used = new Set();
-  const fresh = area === "pharm" ? null : new Set(pool.filter(c => !S.cards[c.id]).slice(0, 15).map(c => c.id));   // ด้านอื่นเปิดการ์ดใหม่ตามลำดับ
-  const w = c => { const s = S.cards[c.id]; return !s ? (!fresh || fresh.has(c.id) ? 1 : 0.0001) : s.due <= day ? (s.box === 0 ? 3 : 1.5) : 0.02; };
-  const review = c => (c.basic && topicRusty(S.topics[c.topic])) || S.cards[c.id]?.box === 0;
-  const next = pool.filter(c => c.basic && topics.has(c.topic));
-  const out = [...draw(pool.filter(review), Math.round(n * 0.3), w, used, rnd)];
-  out.push(...draw(next.length ? next : pool, n - out.length, w, used, rnd));
-  if (out.length < n) out.push(...draw(pool, n - out.length, w, used, rnd));
+  const day = dayOf(now), pool = lib.cards.filter(c => c.area === area), used = new Set();
+  const fresh = new Set(pool.filter(c => !S.cards[c.id]).slice(0, 15).map(c => c.id));   // ด้านอื่นเปิดการ์ดใหม่ตามลำดับ
+  const w = c => { const s = S.cards[c.id]; return !s ? (fresh.has(c.id) ? 1 : 0.0001) : s.due <= day ? (s.box === 0 ? 3 : 1.5) : 0.02; };
+  const out = [...draw(pool.filter(c => S.cards[c.id]?.box === 0), Math.round(n * 0.3), w, used, rnd)];
+  out.push(...draw(pool, n - out.length, w, used, rnd));
   return shuffle(out, rnd);
 }
 export function readiness(S, lib, day) {
@@ -407,9 +430,9 @@ export function suggestWeek(S, lib, day) {
   const goal = AREA_IDS.filter(k => k !== "pharm" && LADDER[k][S.checks[k].length]).map(k => ({ k, g: 100 * S.credits[k] - S.checks[k].length * 20 })).sort((x, y) => y.g - x.g);
   const other = i => { const x = goal[i % goal.length]; return x ? [`${AREAS[x.k].short}: ${LADDER[x.k][S.checks[x.k].length][0]}`, x.k] : ["พัก", ""]; };
   const B = (dow, at, min, text, area = "pharm") => ({ id: `s${dow}${at}`, dow, at, min, text, area, lock: false });
-  const quest = d => B(d, "20:00", 5, `เควสต์การ์ด ${CFG.dailyCards} ใบ`);
+  const quest = d => B(d, "20:00", d < CFG.cardSets ? 10 : 5, d < CFG.cardSets ? `การ์ดชุดที่ ${d + 1} จาก ${CFG.cardSets}` : "ทวนการ์ดสัปดาห์นี้");
   return [quest(0), quest(1), B(1, "20:30", 30, ...other(0)), quest(2), quest(3), B(3, "20:30", 30, ...other(1)),
-    quest(4), B(5, "10:00", 40, `ทบทวน ${[...new Set([a, b, c])].join(" และ ")}`), quest(5), B(6, "09:00", 5, `เควสต์การ์ด ${CFG.dailyCards} ใบ`), { ...B(6, "18:00", 30, "สอบประจำสัปดาห์ 20 ข้อ (ก่อน 20:00 หรือทำล่วงหน้าแล้ว)"), lock: true }];
+    quest(4), B(5, "10:00", 40, `ทบทวน ${[...new Set([a, b, c])].join(" และ ")}`), quest(5), B(6, "09:00", 5, "ทวนการ์ดสัปดาห์นี้"), { ...B(6, "18:00", 30, "สอบประจำสัปดาห์ 20 ข้อ (ก่อน 20:00 หรือทำล่วงหน้าแล้ว)"), lock: true }];
 }
 export const weekPlan = (S, lib, day) => (S.weeks[weekOf(day)] || suggestWeek(S, lib, day)).slice().sort((a, b) => a.dow - b.dow || (a.at < b.at ? -1 : 1));
 
