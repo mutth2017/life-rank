@@ -13,6 +13,7 @@ export const CFG = {
   weekTopics: 4, cardSets: 3,                          // [C] หัวข้อต่อสัปดาห์ / [ผู้เล่น] การ์ดของสัปดาห์แบ่งดู 3 วัน
   oldAfterDays: 14, repeatDays: 28,                    // [C]
   curTerm: 2,                                          // เทอมเริ่มต้น (ปี 3 เทอม 2) ขึ้นเทอมใหม่ในหน้าตั้งค่า ไม่ต้องแก้ที่นี่
+  practiceMin: 5,                                      // [C] บทที่มีข้อฝึกน้อยกว่านี้ ยืมข้อพื้นฐานจากข้อสอบจริง
   drill: 10, vocab: 30, vocabPass: 0.8,                // [C] ฝึกด้านอื่น และสุ่มทดสอบคำศัพท์
   seasonStart: "2027-01-04",
   actDays: 61,                                         // 1 แอคราว 2 เดือน
@@ -93,7 +94,7 @@ export function derive(events, now = Date.now(), rules = RULES) {
     pharm: { tier: 0, rr: 0, stash: 0, shield: true }, checks: Object.fromEntries(AREA_IDS.map(k => [k, []])),
     pos: Object.fromEntries(AREA_IDS.map(k => [k, 0])), seg: Object.fromEntries(AREA_IDS.map(k => [k, []])),
     overall: 0, hist: [], rounds: [], qs: {}, topics: {}, cards: {}, cardDays: {}, exams: {}, pauses: {}, plans: {},
-    measures: [], drills: [], weeks: {}, hidden: {}, flags: {}, coach: {}, books: {}, packsOff: {}, notes: [],
+    measures: [], drills: [], practice: {}, practices: [], weeks: {}, hidden: {}, flags: {}, coach: {}, books: {}, packsOff: {}, notes: [],
   };
   for (const e of ev) if (e.type === "start") S.start = e.day;
   // สัปดาห์ที่ต้องดูว่าพลาดทั้งสองรอบหรือไม่ แทรกเป็นเหตุการณ์คำนวณเอง
@@ -133,6 +134,11 @@ export function derive(events, now = Date.now(), rules = RULES) {
       case "drill":                                      // ฝึกด้านอื่น เก็บสถิติรายข้อ แต่ไม่ให้ RR
         for (const [id, ok] of e.qs) { const q = S.qs[id] ||= { n: 0, ok: 0 }; q.n++; q.ok += ok ? 1 : 0; q.day = e.day; q.last = !!ok; }
         S.drills.push({ id: e.id, t: e.t, day: e.day, area: e.area, vocab: !!e.vocab, n: e.qs.length, right: e.qs.filter(q => q[1]).length, qs: e.qs }); break;
+      case "practice": {                                 // ควิซทบทวนของบท ไม่ให้ RR ฝั่งเภสัชเก็บสถิติแยก ไม่ให้ไปเปลี่ยนการสุ่มข้อสอบจริง
+        const Q = e.area === "pharm" ? S.practice : S.qs;
+        for (const [id, ok] of e.qs) { const q = Q[id] ||= { n: 0, ok: 0 }; q.n++; q.ok += ok ? 1 : 0; q.day = e.day; q.last = !!ok; }
+        S.practices.push({ id: e.id, t: e.t, day: e.day, area: e.area, topic: e.topic, n: e.qs.length, right: e.qs.filter(q => q[1]).length, qs: e.qs }); break;
+      }
       case "cards":
         if (!e.area) S.cardDays[e.day] = (S.cardDays[e.day] || 0) + e.res.length;   // ปฏิทินในหน้าเภสัช
         for (const [id, ok] of e.res) {
@@ -206,13 +212,16 @@ export function libraryOf(packs, S) {
   const best = {};
   for (const p of packs) { if ((S.packsOff[p.id] || 0) >= p.rev) continue; if (!best[p.id] || best[p.id].rev < p.rev) best[p.id] = p; }
   // เรียงตามรหัสชุดเสมอ ไม่งั้นลำดับหัวข้อจะเปลี่ยนตามลำดับที่นำเข้า แล้วหัวข้อของสัปดาห์สลับหลังเปิดแอปใหม่หรือต่างเครื่อง
-  const L = { packs: Object.values(best).sort((a, b) => a.id < b.id ? -1 : 1), topics: {}, subjects: {}, questions: [], cards: [], books: [], byId: {} };
+  // ชุดทบทวน (use: "review" เช่นไฟล์จาก mira) อยู่ท้ายเสมอ ไม่ทับชื่อหัวข้อเดิม และข้อสอบไปอยู่ใน practice ไม่ปนข้อสอบที่นับ RR
+  const extra = p => p.data.use === "review";
+  const L = { packs: Object.values(best).sort((a, b) => extra(a) - extra(b) || (a.id < b.id ? -1 : 1)), topics: {}, subjects: {}, questions: [], practice: [], notes: [], cards: [], books: [], byId: {} };
   for (const p of L.packs) {
-    const data = p.data, qCore = (data.questions || []).some(q => q.core), cCore = (data.cards || []).some(c => c.core);
+    const data = p.data, rev = extra(p), qCore = (data.questions || []).some(q => q.core), cCore = (data.cards || []).some(c => c.core);
     // พื้นฐาน: ชุดที่ติดป้าย core ใช้ป้าย ชุดที่ไม่มีป้าย (ชุดเก่า, CSV) ใช้ระดับแทน
-    for (const t of data.topics || []) { L.topics[t.id] = t; L.subjects[t.subject] = { term: t.term, area: data.area }; }
-    for (const q of data.questions || []) { const x = { ...q, basic: qCore ? !!q.core : (q.lv || 2) < CFG.caseLv, area: data.area, subject: L.topics[q.topic].subject, term: L.topics[q.topic].term }; L.questions.push(x); L.byId[q.id] = x; }
-    for (const c of data.cards || []) L.cards.push({ ...c, basic: cCore ? !!c.core : true, area: data.area, subject: L.topics[c.topic].subject, term: L.topics[c.topic].term });
+    for (const t of data.topics || []) { if (rev && L.topics[t.id]) continue; L.topics[t.id] = { ...t, area: data.area }; if (!rev) L.subjects[t.subject] = { term: t.term, area: data.area }; }
+    for (const q of data.questions || []) { const x = { ...q, basic: rev ? false : qCore ? !!q.core : (q.lv || 2) < CFG.caseLv, area: data.area, subject: L.topics[q.topic].subject, term: L.topics[q.topic].term }; (rev ? L.practice : L.questions).push(x); L.byId[q.id] = x; }
+    for (const c of data.cards || []) L.cards.push({ ...c, extra: rev, basic: rev ? false : cCore ? !!c.core : true, area: data.area, subject: L.topics[c.topic].subject, term: L.topics[c.topic].term });
+    for (const n of data.notes || []) L.notes.push({ ...n, area: data.area });
     for (const b of data.books || []) L.books.push({ ...b, area: b.area || data.area });
   }
   return L;
@@ -358,6 +367,31 @@ export function pharmDeck(S, lib, now, deck, arg, rnd = Math.random) {
   if (deck === "topic") return lib.cards.filter(c => c.area === "pharm" && c.basic && c.topic === arg);
   return pickCards(S, lib, now, 12, rnd, "pharm", "rust");
 }
+// ---------- ทบทวนตามบท [ผู้เล่น 29 ธ.ค. 2026] ----------
+// ทุกบทที่มีอะไรให้ทบทวน จัดกลุ่มตามวิชา: [{ subject, area, topics: [{ id, name, notes, cards, more, quiz }] }]
+export function reviewIndex(S, lib) {
+  const T = {}, at = id => T[id] ||= { ...lib.topics[id], id, notes: 0, cards: 0, known: 0, more: 0, quiz: 0 };
+  for (const n of lib.notes) at(n.topic).notes++;
+  for (const c of lib.cards) { const t = at(c.topic); if (c.basic || c.extra) { t.cards++; if (S.cards[c.id]?.box) t.known++; } else t.more++; }
+  for (const q of [...lib.questions, ...lib.practice]) if (!S.flags[q.id]) at(q.topic).quiz++;
+  const by = {}, order = Object.keys(lib.topics);
+  for (const t of Object.values(T).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))) (by[t.subject] ||= { subject: t.subject, area: t.area, topics: [] }).topics.push(t);
+  return Object.values(by);
+}
+// การ์ดของบท: พื้นฐานและจากชุดทบทวน (more = การ์ดเจาะลึกที่เหลือ) ใบที่ยังไม่ได้มาก่อน แล้วใบที่ยังไม่เคยดู
+export function reviewCards(S, lib, topic, more = false) {
+  const rank = c => { const s = S.cards[c.id]; return !s ? 1 : s.box === 0 ? 0 : 2; };
+  return lib.cards.filter(c => c.topic === topic && (more ? !(c.basic || c.extra) : c.basic || c.extra)).sort((a, b) => rank(a) - rank(b));
+}
+// ควิซฝึกของบท ไม่ให้ RR: เภสัชใช้ข้อฝึก ข้อสำรอง และข้อที่เคยออกแล้ว ไม่หยิบข้อสอบจริงที่ยังไม่เคยออก เว้นแต่บทนั้นมีข้ออื่นไม่ถึง 5 ข้อ
+export function buildPractice(topic, S, lib, now = Date.now(), rnd = Math.random) {
+  const all = [...lib.practice, ...lib.questions].filter(q => q.topic === topic && !S.flags[q.id]), day = dayOf(now), pharm = all[0]?.area === "pharm", Q = pharm ? S.practice : S.qs;
+  let bank = pharm ? all.filter(q => lib.practice.includes(q) || !q.basic && !isCase(q) || S.qs[q.id]) : all;
+  if (bank.length < CFG.practiceMin) bank = all.filter(q => !isCase(q));
+  if (!bank.length) return null;
+  const weight = q => { const s = Q[q.id]; return !s ? (lib.practice.includes(q) || !pharm ? 1 : 0.3) : !s.last ? 2 : diffDays(s.day, day) < 7 ? 0.05 : 0.5; };
+  return draw(bank, CFG.drill, weight, new Set(), rnd).map(q => ({ id: q.id, age: Q[q.id] || S.qs[q.id] ? "old" : "new", opts: shuffle([q.ans, ...shuffle(q.wrong, rnd).slice(0, 3)], rnd) }));
+}
 // ด้านอื่น สุ่มทีละ n ใบ
 export function pickCards(S, lib, now = Date.now(), n = 12, rnd = Math.random, area = "zh", deck = "next") {
   if (deck === "rust") return shuffle(rustyCards(S, lib, dayOf(now), area), rnd).sort((a, b) => (S.cards[a.id]?.box ?? 0) - (S.cards[b.id]?.box ?? 0)).slice(0, n);
@@ -479,9 +513,9 @@ export function checkPack(d, packs = []) {
   if (!str(d.id)) err.push("ไม่มีรหัสชุด (id)");
   if (!Number.isInteger(d.rev) || d.rev < 1) err.push("เลขรุ่น (rev) ต้องเป็นจำนวนเต็มตั้งแต่ 1");
   if (!AREAS[d.area]) err.push("ไม่รู้จักด้าน: " + d.area);
-  for (const k of ["topics", "questions", "cards", "books"]) if (d[k] !== undefined && !Array.isArray(d[k])) return { err: [`${k} ต้องเป็นรายการ`], warn, counts: {} };
+  for (const k of ["topics", "notes", "questions", "cards", "books"]) if (d[k] !== undefined && !Array.isArray(d[k])) return { err: [`${k} ต้องเป็นรายการ`], warn, counts: {} };
   const T = new Set(), ids = new Set(), taken = new Set();
-  for (const p of packs) if (p.id !== d.id) for (const x of [...(p.data.questions || []), ...(p.data.cards || [])]) taken.add(x.id);
+  for (const p of packs) if (p.id !== d.id) for (const x of [...(p.data.questions || []), ...(p.data.cards || []), ...(p.data.notes || [])]) taken.add(x.id);
   (d.topics || []).forEach((t, i) => { if (!str(t?.id) || !str(t.name) || !str(t.subject) || !Number.isInteger(t.term)) err.push(`หัวข้อที่ ${i + 1} ข้อมูลไม่ครบ`); else T.add(t.id); });
   const common = (x, i, what) => {
     if (!str(x?.id)) { err.push(`${what}ที่ ${i + 1} ไม่มีรหัส`); return false; }
@@ -498,8 +532,9 @@ export function checkPack(d, packs = []) {
     if (!(q.lv >= 1 && q.lv <= 5)) err.push(`${q.id}: ระดับต้องเป็น 1 ถึง 5`);
   });
   (d.cards || []).forEach((c, i) => { if (common(c, i, "การ์ด") && (!str(c.front) || !str(c.back))) err.push(`${c.id}: หน้าหรือหลังการ์ดว่าง`); });
+  (d.notes || []).forEach((n, i) => { if (common(n, i, "Short note") && (!str(n.title) || !Array.isArray(n.points) || !n.points.length || !n.points.every(str))) err.push(`${n.id}: ต้องมีหัวข้อและเนื้อหาอย่างน้อย 1 บรรทัด`); });
   (d.books || []).forEach((b, i) => { if (!str(b?.id) || !str(b.title) || !str(b.author) || !str(b.why) || !str(b.measure)) err.push(`หนังสือที่ ${i + 1} ข้อมูลไม่ครบ`); });
   const cur = packs.filter(p => p.id === d.id).sort((a, b) => b.rev - a.rev)[0];
   if (cur && d.rev <= cur.rev) err.push(`มีชุดนี้รุ่น ${cur.rev} อยู่แล้ว ไฟล์นี้เป็นรุ่น ${d.rev}`);
-  return { err, warn, counts: { questions: d.questions?.length || 0, cards: d.cards?.length || 0, books: d.books?.length || 0, topics: T.size }, replaces: cur?.rev };
+  return { err, warn, counts: { questions: d.questions?.length || 0, cards: d.cards?.length || 0, notes: d.notes?.length || 0, books: d.books?.length || 0, topics: T.size }, replaces: cur?.rev };
 }

@@ -1,6 +1,6 @@
 // เปิดแอปได้แม้ไม่มีเน็ต: ลองโหลดของใหม่ก่อน ถ้าช้าหรือไม่มีเน็ตใช้ของที่เก็บไว้
 const C = "life-rank-shell";
-const FILES = ["./", "theme.css", "app.css", "config.js", "manifest.webmanifest", "js/ui.js", "js/store.js", "js/rules.js", "js/areas.js", "js/art.js", "js/versions.js", "js/rivals.js", "js/textimport.js", "icons/icon-192.png",
+const FILES = ["./", "theme.css", "app.css", "config.js", "manifest.webmanifest", "js/ui.js", "js/store.js", "js/rules.js", "js/areas.js", "js/art.js", "js/versions.js", "js/rivals.js", "js/textimport.js", "js/mira.js", "icons/icon-192.png",
   ...["iron", "bronze", "silver", "gold", "platinum", "diamond", "ascendant", "immortal", "radiant"].map(r => `ranks/3d-${r}.webp`),
   ...["ibm-plex-sans-thai-thai-400", "ibm-plex-sans-thai-latin-400", "ibm-plex-sans-thai-thai-600", "ibm-plex-sans-thai-latin-600", "cormorant-garamond-latin-600"].map(f => `fonts/${f}-normal.woff2`)];
 self.addEventListener("install", e => e.waitUntil(caches.open(C).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));

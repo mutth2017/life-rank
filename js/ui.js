@@ -4,6 +4,7 @@ import * as DB from "./store.js";
 import { AREAS, AREA_IDS, CREDIT_PRESETS, CREDIT_SUM, LADDER, TIERS, TIER_NAMES, setTierNames } from "./areas.js";
 import { bust, crest, gem, gateCrest, flourish, setCrestSet } from "./art.js";
 import { textToPack } from "./textimport.js";
+import { fromMira, isMira } from "./mira.js";
 import { VERSIONS, EFFORTS, YEAR, chance, project } from "./versions.js";
 import { RIVALS, STUDY, WEEKS, race, monthStats, monthMax, monthReady } from "./rivals.js";
 
@@ -13,7 +14,7 @@ const pct = x => Math.round(x * 100) + "%", sign = x => (x > 0 ? "+" : x < 0 ? "
 const D = (day, o = { day: "numeric", month: "short" }) => { const [y, m, d] = day.split("-").map(Number); return new Date(y, m - 1, d, 12).toLocaleDateString("th-TH", o); };
 const monthName = m => D(m + "-01", { month: "long", year: "numeric" });
 const DAYS = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"];
-const KIND = { free: "สอบประจำสัปดาห์ (ล่วงหน้า)", sun: "สอบประจำสัปดาห์", warm: "รอบซ้อม", gate: "ด่านเลื่อนแรงค์", drill: "ฝึก", vocab: "สุ่มทดสอบคำ" };
+const KIND = { free: "สอบประจำสัปดาห์ (ล่วงหน้า)", sun: "สอบประจำสัปดาห์", warm: "รอบซ้อม", gate: "ด่านเลื่อนแรงค์", drill: "ฝึก", vocab: "สุ่มทดสอบคำ", practice: "ควิซทบทวน" };
 const local = { cards: null, result: null, draft: null, credits: null, week: null, effort: 0.8, vw: 52, pack: null, imp: { kind: "quiz", area: "pharm", topic: "", text: "", name: "" } };
 let S, lib, W;
 
@@ -98,6 +99,7 @@ function pharm() {
   <section class="sec"><h2>สัปดาห์นี้</h2><div class="days">${weekDays}</div>
   <div class="quests">${DB.state.live && !DB.state.live.area ? q("resume", "ทำข้อสอบต่อ", `${KIND[DB.state.live.kind]} ข้อ ${DB.state.live.i + 1} จาก ${DB.state.live.qs.length}`) : q("#/exam", "สอบเภสัช", W.pre ? "ซ้อมได้ไม่จำกัด ยังไม่นับ RR" : W.sunOpen ? "เปิดอยู่ ถึง 20:00 น." : W.done ? "สัปดาห์นี้สอบแล้ว" : W.freeOpen ? "20 ข้อ วันอาทิตย์ หรือทำล่วงหน้าได้เลย" : "ดูรอบถัดไปและประวัติ")}
   ${lib.cards.some(c => c.area === "pharm") ? q("#/deck", "การ์ดประจำสัปดาห์", deckLine(deck())) + (rust ? q("cards:pharm:rust", "การ์ดที่เริ่มลืม", `${rust} ใบรอทวน`) : "") : ""}
+  ${R.reviewIndex(S, lib).length ? q("#/review", "ทบทวน", "เลือกวิชาและบท: Short note, Flashcard, ควิซ") : ""}
   ${q("#/plan", "แผนรายสัปดาห์", plan.list.length ? `เน้น ${esc(plan.list.map(x => x.subject).join(", "))}` : "จัดเวลาจันทร์ถึงอาทิตย์")}${q("#/exams", "ตารางสอบ", W.exam ? `${esc(W.exam.subject)} ${W.examIn ? `อีก ${W.examIn} วัน` : "วันนี้"}` : "เพิ่มวันสอบเพื่อให้แอปเน้นวิชานั้น")}</div>
   <p class="small soft" style="margin-top:10px">${W.paused ? "กดพักไว้ สัปดาห์นี้ไม่ต้องสอบ" : W.done?.kind === "free" ? "ทำล่วงหน้าแล้ว วันอาทิตย์นี้ว่างได้เลย" : ""}</p>${W.pre ? "" : `<button class="link" data-a="pause">${W.paused ? "ยกเลิกการพัก" : "พักสัปดาห์นี้"}</button>`}</section>
   <section class="sec"><h2>เป้าของด้านอื่น</h2><div class="quests">${AREA_IDS.filter(k => k !== "pharm").map(k => q("#/area/" + k, AREAS[k].short, esc(LADDER[k][S.checks[k].length]?.[0] || "ผ่านครบทุกเป้าแล้ว"))).join("")}</div></section>
@@ -114,7 +116,7 @@ function exam() {
   const status = W.pre ? `ซีซั่นเริ่ม ${D(S.start)} ตอนนี้ซ้อมได้ ไม่นับ RR` : W.done ? "สัปดาห์นี้สอบแล้ว รอบใหม่วันจันทร์" : m === "sun" ? leftText() : W.paused ? "กดพักสัปดาห์นี้ไว้" : "สอบวันอาทิตย์ก่อน 20:00 น. หรือถ้าไม่ว่าง ทำล่วงหน้าวันนี้ได้เลย ข้อสอบแบบเดียวกัน นับสัปดาห์ละ 1 รอบ";
   return `${back("#/pharm", "เควสต์")}<h1>สอบเภสัช</h1><p class="soft">พื้นฐานของยา เช่น กลไกและกลุ่มยา ส่วนเคสเก็บไว้ในด่านเลื่อนแรงค์</p>
   <div class="card" style="text-align:center"><div class="big">${n}<small> ข้อ</small></div><p class="soft" ${W.sunOpen ? "data-left" : ""}>${status}</p><div class="gap">${W.pre ? btn("start:warm", "ซ้อม 10 ข้อ →", "", "go") : `<button class="go" data-a="start:${m}" ${open ? "" : "disabled"}>${m === "free" ? "สอบล่วงหน้า" : "เริ่มสอบ"} →</button>`}</div></div>
-  ${lib.questions.some(q => q.area === "pharm") ? `<section class="sec"><h2>${W.quizWeek === W.week ? "หัวข้อสัปดาห์นี้" : "หัวข้อสัปดาห์หน้า"}</h2><ul class="list" id="wt">${nextTopics().map(id => `<li>${topicName(id)}</li>`).join("")}</ul><p class="soft small" style="margin-top:10px">ข้อส่วนใหญ่มาจากหัวข้อเหล่านี้ ที่เหลือเป็นของเก่าที่เคยออกแล้ว</p>${lib.cards.some(c => c.area === "pharm") ? `<div class="gap"><a class="btn" href="#/deck">การ์ดของหัวข้อเหล่านี้<small>${deckLine(deck())}</small></a></div>` : ""}</section>` : ""}
+  ${lib.questions.some(q => q.area === "pharm") ? `<section class="sec"><h2>${W.quizWeek === W.week ? "หัวข้อสัปดาห์นี้" : "หัวข้อสัปดาห์หน้า"}</h2><ul class="list" id="wt">${nextTopics().map(id => `<li><a href="${topicHref("review", id)}">${topicName(id)}</a></li>`).join("")}</ul><p class="soft small" style="margin-top:10px">ข้อส่วนใหญ่มาจากหัวข้อเหล่านี้ ที่เหลือเป็นของเก่าที่เคยออกแล้ว</p>${lib.cards.some(c => c.area === "pharm") ? `<div class="gap"><a class="btn" href="#/review">ทบทวนก่อนสอบ<small>Short note, Flashcard และควิซรายบท</small></a><a class="btn" href="#/deck">การ์ดของหัวข้อเหล่านี้<small>${deckLine(deck())}</small></a></div>` : ""}</section>` : ""}
   <section class="sec"><h2>รอบนี้ออกอะไร</h2>${hasNew ? `<div class="mix">${["--new", "--mid", "--old"].map((c, i) => mix[i] ? `<i style="--c:var(${c});flex:${mix[i]}"></i>` : "").join("")}</div><div class="key">${[["--new", W.examWeek ? W.exam.subject : "เรื่องใหม่"], ["--mid", "เทอมนี้ที่เรียนแล้ว"], ["--old", "เทอมก่อน"]].map(([c, t], i) => mix[i] ? `<span style="--c:var(${c})">${esc(t)} ${Math.round(mix[i] / sum * 100)}%</span>` : "").join("")}</div>` : `<p class="small soft">${lib.questions.length ? "ตอนนี้มีแค่เนื้อหาเทอมก่อน พอนำเข้าชุดของเทอมนี้ แอปจะแบ่งสัดส่วนให้เอง" : "ยังไม่มีข้อสอบในเครื่อง"}</p>`}</section>
   <section class="sec"><details><summary>ตาราง RR ของรอบ ${n} ข้อ</summary><table><tr><th>ถูก</th><th>RR</th></tr>${[...Array(n + 1)].map((_, i) => n - i).map(k => { const v = R.rrOf(k, n); return `<tr><td>${k}</td><td class="${v < 0 ? "down" : "good"}">${sign(v)}</td></tr>`; }).join("")}</table></details></section>
   <section class="sec"><h2>ประวัติ</h2>${hist.length ? `<ul class="list">${hist.map(roundItem).join("")}</ul>` : `<p class="soft small">ยังไม่มีรอบ</p>`}</section>`;
@@ -161,7 +163,24 @@ async function start(kind) {
   go("#/play");
 }
 // รอบฝึกที่ค้างอยู่: เก็บข้อที่ตอบไปแล้วเป็นสถิติ แล้วปิดรอบ
-async function keepDrill() { const L = DB.state.live; if (!L?.area) return; await DB.setLive(null); if (L.ans.length) await log("drill", { area: L.area, vocab: 0, day: L.day, qs: L.ans.map(a => [a[0], a[1]]) }); }
+async function keepDrill() { const L = DB.state.live; if (!L?.area) return; await DB.setLive(null); if (L.ans.length) await logDrill(L); }
+const logDrill = L => log(L.kind === "practice" ? "practice" : "drill", { area: L.area, ...(L.kind === "practice" ? { topic: L.topic } : { vocab: L.vocab }), day: L.day, sec: Math.round((Date.now() - L.at) / 1000), qs: L.ans.map(a => [a[0], a[1]]) });
+// ควิซทบทวนของบท
+async function startPractice(...id) {
+  const topic = id.join(":"), L = DB.state.live;
+  if (L && !L.area) { go("#/play"); return say("มีรอบเภสัชค้างอยู่ ทำให้จบก่อน"); }
+  if (L?.topic === topic) return go("#/play");
+  const qs = R.buildPractice(topic, S, lib); if (!qs) return say("บทนี้ยังไม่มีข้อฝึก นำเข้าไฟล์เพิ่มก่อน");
+  await keepDrill(); local.result = null;
+  await DB.setLive({ kind: "practice", area: lib.byId[qs[0].id].area, topic, day: W.day, at: Date.now(), qs, i: 0, ans: [], pick: null });
+  go("#/play"); render();
+}
+function practiceResult() {
+  const d = S.practices.at(-1), miss = d.qs.filter(q => !q[1]), id = esc(d.topic), n = R.reviewCards(S, lib, d.topic).length;
+  return `<div class="top"><span>${KIND.practice}</span><span>${D(d.day)}</span></div><div class="res"><div class="big">${d.right}<small>/${d.n}</small></div><p class="delta soft">รอบฝึก ไม่นับ RR</p><p class="soft">${topicName(d.topic)}</p></div>
+  <section class="sec"><h2>${miss.length ? `ข้อที่พลาด ${miss.length} ข้อ` : "ไม่มีข้อที่พลาด"}</h2>${miss.map(q => missItem(q[0])).join("")}</section>
+  <div class="foot">${n ? btn("review:" + id, "ทวนการ์ดบทนี้") : ""}${btn("practice:" + id, "ทำอีกรอบ")}${btn("closeRes:topic:" + id, "กลับหน้าบทนี้", "", "go")}</div>`;
+}
 // ฝึกด้านอื่น: vocab = จำนวนคำที่จะสุ่มทดสอบ
 async function startDrill(area, vocab = 0) {
   const L = DB.state.live;
@@ -181,9 +200,9 @@ function drillResult() {
 }
 const missItem = id => { const x = lib.byId[id]; return x ? `<details><summary style="font-family:var(--body);font-weight:400">${esc(x.text)}</summary><p><b class="good">${esc(x.ans)}</b><br>${esc(x.why)}<br><span class="soft small">${esc(x.src)}</span></p></details>` : ""; };
 function play() {
-  const L = DB.state.live; if (!L) return local.result ? (local.result.drill ? drillResult() : result()) : (location.replace("#/pharm"), "");
+  const L = DB.state.live; if (!L) return local.result ? (local.result.practice ? practiceResult() : local.result.drill ? drillResult() : result()) : (location.replace("#/pharm"), "");
   const q = L.qs[L.i], x = lib.byId[q.id];
-  if (!x) return `<h1>เปิดรอบนี้ต่อไม่ได้</h1><p>ชุดข้อสอบของรอบนี้ถูกถอนออก RR ไม่เปลี่ยน</p><div class="gap">${btn("dropLive:" + (L.area || ""), "ปิดรอบนี้", "", "go")}</div>`;
+  if (!x) return `<h1>เปิดรอบนี้ต่อไม่ได้</h1><p>ชุดข้อสอบของรอบนี้ถูกถอนออก RR ไม่เปลี่ยน</p><div class="gap">${btn("dropLive:" + homeArg(L), "ปิดรอบนี้", "", "go")}</div>`;
   const done = L.pick !== null, ok = done && q.opts[L.pick] === x.ans, n = L.qs.length, hit = L.ans.filter(a => a[1]).length, rest = n - L.ans.length, rr = v => `<b class="${v < 0 ? "down" : ""}">${sign(v)}</b>`;
   const fore = L.kind === "free" || L.kind === "sun" ? `<div class="fore"><span>ถูกแล้ว ${hit} ข้อ</span><span>คาดการณ์ ${rest ? `${rr(R.rrOf(hit, n))} ถึง ${rr(R.rrOf(hit + rest, n))}` : rr(R.rrOf(hit, n))} RR</span></div>` : L.kind === "gate" ? `<div class="fore"><span>ถูกแล้ว ${hit} ข้อ</span><span>ต้องได้ ${S.pharm.tier >= 2 ? 15 : 14} ข้อ</span></div>` : "";
   return `<div class="top"><span>${KIND[L.kind]}${L.area ? " · " + AREAS[L.area].short : ""}</span><span>ข้อ ${L.i + 1}/${L.qs.length}</span></div>
@@ -192,7 +211,7 @@ function play() {
   <div class="opts">${q.opts.map((o, i) => `<button class="opt ${done ? (o === x.ans ? "right" : i === L.pick ? "bad" : "dim") : ""}" data-a="ans:${i}" ${done ? "disabled" : ""}>${done && o === x.ans ? "<b>คำตอบ</b>" : done && i === L.pick ? "<b>ที่คุณเลือก</b>" : ""}${esc(o)}</button>`).join("")}</div>
   ${done ? `<div id="why"><h2 class="${ok ? "good" : "down"}">${ok ? "ถูก" : "ยังไม่ใช่"}</h2><p>${esc(x.why)}</p><p class="soft small" style="margin-top:6px">${esc(x.src)}</p></div>
   ${rivalLine(L)}<div class="foot">${fore}${btn("next", L.i + 1 < L.qs.length ? "ข้อต่อไป" : "ดูผล", "", "go")}<button class="link" data-a="flag:${esc(x.id)}">${S.flags[x.id] ? "ยกเลิกการแจ้งข้อนี้" : "ข้อนี้น่าสงสัย ไม่ต้องออกอีก"}</button></div>`
-    : `<div class="foot">${fore}<button class="link" data-a="leave">พักไว้ก่อน กลับมาทำต่อได้</button>${L.area ? `<button class="link" data-a="dropLive:${L.area}">เลิกรอบนี้ ไม่บันทึก</button>` : ""}</div>`}`;
+    : `<div class="foot">${fore}<button class="link" data-a="leave">พักไว้ก่อน กลับมาทำต่อได้</button>${L.area ? `<button class="link" data-a="dropLive:${homeArg(L)}">เลิกรอบนี้ ไม่บันทึก</button>` : ""}</div>`}`;
 }
 async function answer(i) {
   const L = DB.state.live; if (!L || L.pick !== null) return;
@@ -203,9 +222,9 @@ async function answer(i) {
 async function next() {
   const L = DB.state.live; if (!L || L.pick === null) return;
   if (L.i + 1 < L.qs.length) { await DB.setLive({ ...L, i: L.i + 1, pick: null }); render(); return scrollTo(0, 0); }
-  local.result = { drill: !!L.area };
+  local.result = { drill: !!L.area, practice: L.kind === "practice" };
   await DB.setLive(null);
-  if (L.area) { await log("drill", { area: L.area, vocab: L.vocab, day: L.day, sec: Math.round((Date.now() - L.at) / 1000), qs: L.ans.map(a => [a[0], a[1]]) }); render(); return scrollTo(0, 0); }
+  if (L.area) { await logDrill(L); render(); return scrollTo(0, 0); }
   await log("round", { kind: L.kind, day: L.day, sec: Math.round((Date.now() - L.at) / 1000), qs: L.ans });
   render(); scrollTo(0, 0);
 }
@@ -226,15 +245,14 @@ function result() {
 const missCards = miss => { const id = new Set(miss.map(q => lib.byId[q[0]]?.card)); return lib.cards.filter(c => id.has(c.id)); };
 const SETNAME = { next: "การ์ดสัปดาห์นี้", set: "ชุดที่ ", week: "ทั้งสัปดาห์", forgot: "ใบที่ลืม", rust: "ถึงกำหนดทวน", miss: "ข้อที่พลาด", topic: "" };
 function weekCards() {
-  const D = deck(), now = new Set(D.topics), rust = R.rustyCards(S, lib, W.day).length, by = {};
-  for (const c of lib.cards) if (c.area === "pharm" && c.basic) (by[c.topic] ||= []).push(c);
-  const row = (a, t, sub, end = arrow) => `<button data-a="${a}"><span>${t}<small>${sub}</small></span>${end}</button>`, topicRow = id => row(`cards:pharm:topic:${esc(id)}`, topicName(id), `${by[id].length} ใบ`);
+  const D = deck(), rust = R.rustyCards(S, lib, W.day).length;
+  const row = (a, t, sub, end = arrow) => `<button data-a="${a}"><span>${t}<small>${sub}</small></span>${end}</button>`;
   if (!D.cards.length) return `${back("#/pharm", "เควสต์")}<h1>การ์ด</h1><div class="note">ยังไม่มีการ์ดเภสัชในเครื่อง นำเข้าไฟล์ก่อน</div>`;
   return `${back("#/pharm", "เควสต์")}<h1>การ์ดประจำสัปดาห์</h1><p class="soft">ดูวันละชุด 3 วันครบทุกเรื่องที่หัวข้อสัปดาห์นี้ออกสอบ แล้วกลับมาทวนได้ตลอด</p>
   <div style="margin-top:14px">${bar(D.seen / D.cards.length, AREAS.pharm.color)}<p class="soft small">ดูแล้ว ${D.seen} จาก ${D.cards.length} ใบ</p></div>
   <section class="sec"><h2>3 ชุดของ${W.quizWeek === W.week ? "สัปดาห์นี้" : "สัปดาห์หน้า"}</h2><div class="quests">${D.sets.map((s, i) => row(`cards:pharm:set:${i + 1}`, `ชุดที่ ${i + 1}`, `${s.cards.length} ใบ · ${[...new Set(s.cards.map(c => topicName(c.topic)))].join(", ")}`, s.done ? `<b class="good">✓ ครบ</b>` : s.seen ? `<span class="soft">${s.seen}/${s.cards.length}</span>` : arrow)).join("")}</div></section>
   <section class="sec"><h2>ทวน</h2><div class="quests">${row("cards:pharm:week", "ทวนทั้งสัปดาห์", `สุ่มลำดับ ${D.cards.length} ใบ`)}${D.forgot.length ? row("cards:pharm:forgot", "ใบที่ลืม", `${D.forgot.length} ใบที่กดว่าลืมแล้ว`) : ""}${rust ? row("cards:pharm:rust", "ถึงกำหนดทวน", `${rust} ใบ รวมของสัปดาห์ก่อนๆ`) : ""}</div></section>
-  <section class="sec"><h2>เลือกตามหัวข้อ</h2><div class="quests">${D.topics.filter(id => by[id]).map(topicRow).join("")}${Object.keys(by).filter(id => !now.has(id)).map(topicRow).join("")}</div></section>`;
+  <section class="sec"><h2>เลือกตามบท</h2><div class="quests"><a href="#/review"><span>ทบทวน<small>Short note, Flashcard และควิซของทุกบท</small></span>${arrow}</a></div></section>`;
 }
 function startCards(area = "pharm", deck = "next", ...rest) {
   const arg = rest.join(":"), list = area !== "pharm" ? R.pickCards(S, lib, Date.now(), 12, Math.random, area, deck) : deck === "miss" ? missCards(S.rounds.at(-1)?.qs.filter(q => !q[1]) || []) : R.pharmDeck(S, lib, Date.now(), deck, arg);
@@ -243,14 +261,46 @@ function startCards(area = "pharm", deck = "next", ...rest) {
 }
 function cards() {
   const C = local.cards; if (!C) { location.replace("#/pharm"); return ""; }
+  if (C.i >= C.list.length && C.deck === "review") { const id = esc(C.topic), again = new Set(C.res.filter(r => !r[1]).map(r => r[0])).size; return `<div class="res" style="margin:auto 0"><h1>จำได้ครบ ${C.total} ใบ</h1><p class="soft">${again ? `วนซ้ำ ${again} ใบ พรุ่งนี้จะขึ้นให้ทวนอีกครั้ง` : "จำได้ตั้งแต่รอบแรกทุกใบ"}</p></div><div class="foot">${btn("practice:" + id, "ไปทำควิซ", "", "go")}${btn("closeCards", "กลับหน้าบทนี้")}</div>`; }
   if (C.i >= C.list.length) {
     const ok = C.res.filter(r => r[1]).length, ph = C.area === "pharm", D = ph && deck();
     return `<div class="res" style="margin:auto 0"><h1>ดูครบ ${C.list.length} ใบ</h1><p class="soft">จำได้ ${ok} ใบ${ok < C.list.length ? ` ลืม ${C.list.length - ok} ใบ` : ""}</p>${D ? `<p>${deckLine(D)}</p>` : ""}</div><div class="foot">${btn("closeCards", "เสร็จแล้ว", "", "go")}${!ph ? btn("cards:" + C.area, "ทวนอีกชุด") : D.forgot.length ? btn("cards:pharm:forgot", `ทวนใบที่ลืม ${D.forgot.length} ใบ`) : D.at >= 0 ? btn("cards:pharm:next", `ดูชุดที่ ${D.at + 1} ต่อเลย`) : btn("cards:pharm:week", "ทวนทั้งสัปดาห์")}</div>`;
   }
   const c = C.list[C.i];
   const rust = R.rustyCards(S, lib, W.day, C.area).length;
-  return `${C.area !== "pharm" && (rust || C.deck === "rust") ? seg([[`cards:${C.area}:next`, "ชุดถัดไป", C.deck !== "rust"], [`cards:${C.area}:rust`, `เริ่มลืม (${rust})`, C.deck === "rust"]]) : ""}<div class="top"><span>${topicName(c.topic)}</span><span>${C.area === "pharm" && SETNAME[C.deck] ? `${SETNAME[C.deck]}${C.arg} · ` : ""}${C.i + 1}/${C.list.length}</span></div><button class="flip ${C.open ? "on" : ""}" data-a="flip">${C.open ? `<small>${esc(c.front)}</small>` : ""}<p>${esc(C.open ? c.back : c.front)}</p><small>${C.open ? esc(c.src) + "<br>ปัดซ้าย ลืมแล้ว · ปัดขวา จำได้" : "ลองตอบในใจ แล้วแตะเพื่อพลิก"}</small></button>
-  <div class="foot" style="margin-top:0">${C.open ? `<div class="two">${btn("card:0", "ลืมแล้ว")}${btn("card:1", "จำได้", "", "go")}</div>` : btn("flip", "ดูคำตอบ", "", "go")}<button class="link" data-a="closeCards">พอแค่นี้</button></div>`;
+  return `${C.area !== "pharm" && (rust || C.deck === "rust") ? seg([[`cards:${C.area}:next`, "ชุดถัดไป", C.deck !== "rust"], [`cards:${C.area}:rust`, `เริ่มลืม (${rust})`, C.deck === "rust"]]) : ""}<div class="top"><span>${topicName(c.topic)}</span><span>${C.deck === "review" ? `เหลือ ${new Set(C.list.slice(C.i).map(x => x.id)).size} จาก ${C.total} ใบ</span></div>${C.res.some(r => r[0] === c.id) ? `<p class="soft small">วนกลับมาอีกครั้ง</p>` : ""}` : `${C.area === "pharm" && SETNAME[C.deck] ? `${SETNAME[C.deck]}${C.arg} · ` : ""}${C.i + 1}/${C.list.length}</span></div>`}<button class="flip ${C.open ? "on" : ""}" data-a="flip">${C.open ? `<small>${esc(c.front)}</small>` : ""}<p>${esc(C.open ? c.back : c.front)}</p><small>${C.open ? esc(c.src) + "<br>ปัดซ้าย ยังไม่ได้ · ปัดขวา จำได้" : "ลองตอบในใจ แล้วแตะเพื่อพลิก"}</small></button>
+  <div class="foot" style="margin-top:0">${C.open ? `<div class="two">${btn("card:0", "ยังไม่ได้")}${btn("card:1", "จำได้", "", "go")}</div>` : btn("flip", "ดูคำตอบ", "", "go")}<button class="link" data-a="closeCards">พอแค่นี้</button></div>`;
+}
+// ---------- ทบทวนตามบท ----------
+function startReview(topic, more = false) {
+  const list = R.reviewCards(S, lib, topic, more); if (!list.length) return say("บทนี้ยังไม่มีการ์ด");
+  local.cards = { area: list[0].area, deck: "review", topic, more, arg: "", list, total: list.length, i: 0, open: false, res: [] }; go("#/cards");
+}
+const SUBJ = { "ENG-COUNTER": "อังกฤษ", "ZH-HSK1": "จีน HSK 1" };
+function review(arg) {
+  const all = R.reviewIndex(S, lib), id = arg && decodeURIComponent(arg), t = id && all.flatMap(s => s.topics).find(t => t.id === id);
+  const row = (a, name, sub, on = true) => a[0] === "#" ? `<a href="${a}"><span>${name}<small>${sub}</small></span>${arrow}</a>` : `<button data-a="${a}" ${on ? "" : "disabled"}><span>${name}<small>${sub}</small></span>${arrow}</button>`;
+  if (t) {
+    const e = esc(id), L = DB.state.live, last = S.practices.filter(p => p.topic === id).at(-1);
+    return `${back("#/review", "ทบทวน")}<h1>${esc(t.name)}</h1><p class="soft">${esc(SUBJ[t.subject] || t.subject)}</p>
+    <div class="quests" style="margin-top:18px">${t.notes ? row(topicHref("note", id), "Short note", `${t.notes} หัวข้อ`) : row("none", "Short note", "ยังไม่มีในบทนี้", false)}${t.cards ? row("review:" + e, "Flashcard", `จำได้ ${t.known} จาก ${t.cards} ใบ`) : row("none", "Flashcard", "ยังไม่มีในบทนี้", false)}${t.more ? row("more:" + e, "Flashcard เจาะลึก", `${t.more} ใบ ไม่ออกในสอบประจำสัปดาห์`) : ""}</div>
+    <div class="gap" style="margin-top:28px">${t.quiz ? btn("practice:" + e, L?.topic === id ? "ทำควิซต่อ" : "ไปทำควิซ", "", "go") : `<button class="go" disabled>ไปทำควิซ</button>`}</div><p class="soft small" style="margin-top:10px;text-align:center">${!t.quiz ? "บทนี้ยังไม่มีข้อฝึก" : last ? `ครั้งล่าสุด ${last.right}/${last.n} · ${D(last.day)} · รอบฝึก ไม่นับ RR` : "สูงสุด 10 ข้อ รอบฝึก ไม่นับ RR"}</p>`;
+  }
+  if (!all.length) return `${back("#/pharm", "เควสต์")}<h1>ทบทวน</h1><div class="note">ยังไม่มีเนื้อหาในเครื่อง <a href="#/library">นำเข้าไฟล์ก่อน</a></div>`;
+  const now = nextTopics(), s = all.find(x => x.subject === local.sub) || all.find(x => x.topics.some(t => now.includes(t.id))) || all[0];
+  const line = t => [t.notes && "Short note", t.cards && `จำได้ ${t.known}/${t.cards} ใบ`, t.quiz && "ควิซ"].filter(Boolean).join(" · "), item = t => row(topicHref("review", t.id), esc(t.name), line(t)), week = s.topics.filter(t => now.includes(t.id)), rest = s.topics.filter(t => !now.includes(t.id));
+  return `${back("#/pharm", "เควสต์")}<h1>ทบทวน</h1><p class="soft">เลือกวิชาและบท อ่านก่อนแล้วค่อยทำควิซ</p>
+  ${all.length > 1 ? `<div class="chips" style="margin-top:14px">${all.map(x => `<button data-a="sub:${esc(x.subject)}" aria-pressed="${x === s}">${esc(SUBJ[x.subject] || x.subject)}</button>`).join("")}</div>` : ""}
+  ${week.length ? `<section class="sec"><h2>บทที่จะสอบ${W.quizWeek === W.week ? "สัปดาห์นี้" : "สัปดาห์หน้า"}</h2><div class="quests">${week.map(item).join("")}</div></section>` : ""}
+  ${rest.length ? `<section class="sec"><h2>${week.length ? "บทอื่น" : "ทุกบท"}</h2><div class="quests">${rest.map(item).join("")}</div></section>` : ""}`;
+}
+// บรรทัดแบบ "คำ: คำอธิบาย" ทำคำหน้าเป็นตัวหนา
+const point = p => { const i = p.indexOf(": "); return i > 0 && i <= 48 ? `<b>${esc(p.slice(0, i))}:</b> ${esc(p.slice(i + 2))}` : esc(p); };
+function note(arg) {
+  const id = decodeURIComponent(arg || ""), N = lib.notes.filter(n => n.topic === id); if (!N.length) { location.replace("#/review"); return ""; }
+  const e = esc(id), has = R.reviewCards(S, lib, id).length;
+  return `${back(topicHref("review", id), "บทนี้")}<h1>${topicName(id)}</h1><article class="sn">${N.map(n => `<section><h2>${esc(n.title)}</h2><ul>${n.points.map(p => `<li>${point(p)}</li>`).join("")}</ul>${n.src ? `<p class="soft small">${esc(n.src)}</p>` : ""}</section>`).join("")}</article>
+  <div class="gap" style="margin-top:28px">${has ? btn("review:" + e, "เปิด Flashcard") : ""}${btn("practice:" + e, "ไปทำควิซ", "", "go")}</div>`;
 }
 async function saveCards() { const C = local.cards; if (C?.res.length && !C.saved) { C.saved = true; await log("cards", { day: W.day, res: C.res, ...(C.area === "pharm" ? {} : { area: C.area }) }); } }
 
@@ -409,21 +459,24 @@ function coach(m) {
 }
 
 // ---------- คลังและตั้งค่า ----------
-const packLine = d => { const n = k => d[k]?.length || 0, parts = [n("questions") && `ข้อสอบ ${n("questions")} ข้อ`, n("cards") && `การ์ด ${n("cards")} ใบ`, n("books") && `หนังสือ ${n("books")} เล่ม`].filter(Boolean); return `${n("questions") || n("cards") ? AREAS[d.area].name + " · " : ""}${parts.join(" · ")}`; };
+const packLine = d => { const n = k => d[k]?.length || 0, parts = [n("questions") && `ข้อสอบ ${n("questions")} ข้อ`, n("cards") && `การ์ด ${n("cards")} ใบ`, n("notes") && `Short note ${n("notes")} หัวข้อ`, n("books") && `หนังสือ ${n("books")} เล่ม`].filter(Boolean); return `${n("questions") || n("cards") || n("notes") ? AREAS[d.area].name + " · " : ""}${parts.join(" · ")}`; };
 const KINDS = { quiz: "ข้อสอบ", cards: "Flashcards", tips: "คำแนะนำ" };
 const HOW = { quiz: "CSV: โจทย์,คำตอบ,ลวง1,ลวง2,ลวง3\nหรือ MD: ## โจทย์ แล้วตามด้วย - [x] ข้อถูก และ - [ ] ข้อลวง 3 ข้อ", cards: "CSV: หน้า,หลัง\nหรือบรรทัดละใบ: หน้า :: หลัง", tips: "CSV: หัวข้อ,รายละเอียด,วัดผล\nหรือบรรทัดละข้อ: - หัวข้อ: รายละเอียด" };
 // อ่านข้อความหรือไฟล์ที่ไม่ใช่ชุดจาก Claude แล้วทำตัวอย่างก่อนบันทึก
 function readImport() {
-  const m = local.imp, x = textToPack(m.text, { kind: m.kind, area: m.area, topic: m.topic.trim() || "นำเข้าเอง", term: S.settings.term, name: m.name, now: m.at ||= Date.now() });
+  const m = local.imp; let j; try { j = JSON.parse(m.text); } catch {}
+  if (isMira(j)) { const r = fromMira(j, lib, DB.state.packs, S.settings.term); local.pack = { name: m.name || "mira", mira: r, list: r.packs.length ? R.checkFile({ format: "life-rank-bundle", packs: r.packs }, DB.state.packs) : [] }; return; }
+  const x = textToPack(m.text, { kind: m.kind, area: m.area, topic: m.topic.trim() || "นำเข้าเอง", term: S.settings.term, name: m.name, now: m.at ||= Date.now() });
   if (x.native) { if (x.native.format === "life-rank-backup") throw new Error("นี่คือไฟล์สำรอง ให้ใช้ปุ่มกู้ในหน้าตั้งค่า"); local.pack = { name: m.name, list: R.checkFile(x.native, DB.state.packs) }; return; }
   local.pack = x.data ? { name: m.name, own: true, skip: x.err, list: R.checkFile(x.data, DB.state.packs) } : { name: m.name || "ข้อความที่วาง", own: true, list: [{ data: null, err: x.err, warn: [] }] };
 }
-const sample = d => [...(d.questions || []).map(q => [q.text, q.ans]), ...(d.cards || []).map(c => [c.front, c.back]), ...(d.books || []).map(b => [b.title, b.why])].slice(0, 3).map(([a, b]) => `<li>${esc(a)}<small>${esc(b)}</small></li>`).join("");
+const sample = d => [...(d.questions || []).map(q => [q.text, q.ans]), ...(d.cards || []).map(c => [c.front, c.back]), ...(d.books || []).map(b => [b.title, b.why]), ...(d.notes || []).map(n => [n.title, n.points.join(" ")])].slice(0, 3).map(([a, b]) => `<li>${esc(a)}<small>${esc(b)}</small></li>`).join("");
 function preview(p) {
   const ok = p.list.filter(x => !x.err.length), chips = p.own ? `<p class="soft small" style="margin:12px 0 6px">อยู่ด้านไหน</p><div class="chips">${AREA_IDS.map(k => `<button data-a="impArea:${k}" aria-pressed="${local.imp.area === k}" style="margin:0">${AREAS[k].short}</button>`).join("")}</div>` : "";
   return `<div class="note">${p.list.map(x => `<b>${esc(x.data?.title || p.name)}</b>${x.err.length ? `<p class="down">นำเข้าไม่ได้ ${x.err.length} จุด</p><ul>${x.err.slice(0, 6).map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : `<p>${packLine(x.data)}${x.replaces ? `<br>แทนรุ่นเดิม (รุ่น ${x.replaces})` : ""}${x.warn.length ? `<br>ไม่มีเลขหน้าอ้างอิง ${x.warn.length} รายการ` : ""}</p>${p.own ? `<ul class="list">${sample(x.data)}</ul>` : ""}`}`).join("")}
+  ${p.mira ? `<p class="small">รับเฉพาะรายการที่ verified: true ใช้ในหน้าทบทวนเท่านั้น ไม่ออกในข้อสอบที่นับ RR${p.mira.unverified ? `<br><b>ข้าม ${p.mira.unverified} รายการที่ยังไม่ verified</b>` : ""}${p.mira.same ? `<br>ข้าม ${p.mira.same} บทที่มีอยู่แล้วและเหมือนเดิม` : ""}</p>` : ""}${p.mira?.bad.length ? `<p class="down small">ข้าม ${p.mira.bad.length} รายการที่ข้อมูลไม่ครบ</p><ul class="small">${p.mira.bad.slice(0, 5).map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}
   ${p.skip?.length ? `<p class="down small">ข้าม ${p.skip.length} รายการที่อ่านไม่ได้</p><ul class="small">${p.skip.slice(0, 5).map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}${chips}
-  ${ok.length ? btn("importPack", "บันทึกลงคลังเนื้อหา", p.list.length > 1 ? `${ok.length} จาก ${p.list.length} ชุด` : "", "go") : p.list.length ? "" : `<p class="down">ไฟล์นี้ไม่มีชุดเนื้อหา</p>`}${btn("cancelPack", "ยกเลิก")}</div>`;
+  ${ok.length ? btn("importPack", "บันทึกลงคลังเนื้อหา", p.list.length > 1 ? `${ok.length} จาก ${p.list.length} ชุด` : "", "go") : p.list.length ? "" : `<p class="down">${p.mira ? "ไม่มีรายการใหม่ที่นำเข้าได้" : "ไฟล์นี้ไม่มีชุดเนื้อหา"}</p>`}${btn("cancelPack", "ยกเลิก")}</div>`;
 }
 function library() {
   const p = local.pack, m = local.imp, last = lib.packs.slice().sort((a, b) => b.t - a.t)[0], flags = Object.keys(S.flags);
@@ -452,9 +505,9 @@ function ranks(arg) {
   return `${back("#/progress", "จัดอันดับ")}<h1>ตราแรงค์ 9 ขั้น</h1><div class="rkbig">${crest(i, i < now ? 3 : i === now ? R.rankAt(S.overall).step : 0)}<h2 class="rk">${TIERS[i]}</h2><p class="soft small">${i === now ? `ตอนนี้อยู่ ${R.rankName(S.overall)}` : i < now ? "ผ่านมาแล้ว" : `อีก ${Math.ceil(i * 300 - S.overall)} RR จากแรงค์รวมตอนนี้`}</p></div>
   <div class="rk9">${TIERS.map((t, k) => `<a href="#/ranks/${k}" ${k === i ? `aria-current="true"` : ""}>${gem(k)}<b class="rk">${t}</b><small>${k === now ? "อยู่ตรงนี้" : k < now ? "✓ ผ่านแล้ว" : ""}</small></a>`).join("")}</div>`;
 }
-const ROUTES = { "": home, pharm, deck: weekCards, exam, gate, plan, exams, play, cards, area, progress, act, coach, ranks, versions, rivals, library, settings };
+const ROUTES = { "": home, pharm, deck: weekCards, review, note, exam, gate, plan, exams, play, cards, area, progress, act, coach, ranks, versions, rivals, library, settings };
 const TABS = [["", "หน้าแรก", "M4 11l8-7 8 7v9h-5v-6H9v6H4z"], ["pharm", "เควสต์", "M5 4h11l3 3v13H5zM9 10h6M9 14h6"], ["progress", "จัดอันดับ", "M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6zM9 12l2 2 4-4"], ["library", "ฉัน", "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6"]];
-const PARENT = { deck: "pharm", exam: "pharm", gate: "pharm", plan: "pharm", exams: "pharm", area: "pharm", coach: "progress", act: "progress", ranks: "progress", versions: "progress", rivals: "progress", settings: "library" };
+const PARENT = { deck: "pharm", review: "pharm", note: "pharm", exam: "pharm", gate: "pharm", plan: "pharm", exams: "pharm", area: "pharm", coach: "progress", act: "progress", ranks: "progress", versions: "progress", rivals: "progress", settings: "library" };
 let lastRoute = null;
 function render() {
   const [r = "", arg] = location.hash.replace(/^#\/?/, "").split("/"), f = ROUTES[r] || home, full = r === "play" || r === "cards";
@@ -469,17 +522,20 @@ async function exportFile() {
   if (matchMedia("(pointer:coarse)").matches && navigator.canShare?.({ files: [file] })) { try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === "AbortError") return; } }
   const a = document.createElement("a"); a.href = URL.createObjectURL(file); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-const home4 = a => a && a !== "pharm" ? "#/area/" + a : "#/pharm";
+const topicHref = (r, id) => `#/${r}/${encodeURIComponent(id)}`;
+const homeArg = L => L.topic ? "topic:" + esc(L.topic) : L.area || "";
+const home4 = (a, ...id) => a === "topic" ? topicHref("review", id.join(":")) : a && a !== "pharm" ? "#/area/" + a : "#/pharm";
 const ACT = {
   rivals: async v => { await log("setting", { k: "rivals", v }); render(); },
   effort: k => { local.effort = +k; render(); },
   crest: async k => { await log("setting", { k: "crest", v: k }); render(); say("เปลี่ยนชุดตราแล้ว"); },
   start, resume: () => go("#/play"), ans: i => answer(+i), next, leave: () => go("#/"), closeUp: h => { $("#over").innerHTML = ""; if (h) { local.result = null; go("#/"); } },
-  closeRes: a => { local.result = null; go(home4(a)); }, dropLive: async a => { await DB.setLive(null); go(home4(a)); },
+  closeRes: (...a) => { local.result = null; go(home4(...a)); }, dropLive: async (...a) => { await DB.setLive(null); go(home4(...a)); },
+  practice: startPractice, review: async (...id) => { await saveCards(); local.result = null; startReview(id.join(":")); render(); }, more: async (...id) => { await saveCards(); startReview(id.join(":"), true); render(); }, sub: (...s) => { local.sub = s.join(":"); render(); },
   flag: async id => { await log("flag", { qid: id, off: !!S.flags[id] }); say(S.flags[id] ? "จดไว้ในคลังแล้ว ข้อนี้จะไม่ออกอีก" : "ยกเลิกแล้ว"); render(); },
   cards: async (...a) => { await saveCards(); startCards(...a); render(); }, hide: async (...k) => { await log("hide", { key: k.join(":"), day: W.day }); render(); say("ซ่อนไว้ 4 สัปดาห์"); }, drill: startDrill, flip: () => { local.cards.open = !local.cards.open; render(); },
-  card: async ok => { const C = local.cards; C.res.push([C.list[C.i].id, +ok]); C.i++; C.open = false; if (C.i >= C.list.length) await saveCards(); render(); },
-  closeCards: async () => { const a = local.cards?.area; await saveCards(); local.cards = null; go(a === "pharm" ? "#/deck" : home4(a)); },
+  card: async ok => { const C = local.cards; C.res.push([C.list[C.i].id, +ok]); if (C.deck === "review" && !+ok) C.list.push(C.list[C.i]); C.i++; C.open = false; if (C.i >= C.list.length) await saveCards(); render(); },
+  closeCards: async () => { const a = local.cards?.area, t = local.cards?.topic; await saveCards(); local.cards = null; go(t ? topicHref("review", t) : a === "pharm" ? "#/deck" : home4(a)); },
   pause: async () => { await log("pause", { week: W.week, off: W.paused }); render(); },
   pick: (...a) => { const s = a.join(":"), cur = local.draft || R.planOf(S, lib, W.day).list.map(x => x.subject); if (!cur.includes(s) && cur.length >= 3) return say("เลือกได้ไม่เกิน 3 วิชา เอาออกก่อน 1 วิชา"); local.draft = cur.includes(s) ? cur.filter(x => x !== s) : [...cur, s]; render(); },
   wkTab: t => { local.week = { tab: t, edit: null }; render(); }, wkEdit: (...id) => { local.week = { tab: "mine", edit: id.join(":") || null }; render(); $("[data-f=block] input")?.focus(); },
@@ -529,7 +585,7 @@ document.addEventListener("change", e => {
     i.value = "";
   });
 });
-// การ์ด: ปัดซ้าย = ลืมแล้ว ปัดขวา = จำได้ (หลังพลิกแล้ว)
+// การ์ด: ปัดซ้าย = ยังไม่ได้ ปัดขวา = จำได้ (หลังพลิกแล้ว)
 let swipe = null;
 document.addEventListener("touchstart", e => { const f = e.target.closest?.(".flip"), t = e.touches[0]; swipe = f && local.cards?.open ? [t.clientX, t.clientY, f] : null; }, { passive: true });
 document.addEventListener("touchmove", e => { if (swipe) swipe[2].style.transform = `translateX(${(e.touches[0].clientX - swipe[0]) * .6}px)`; }, { passive: true });
