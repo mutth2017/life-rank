@@ -155,3 +155,11 @@ input[type=range]{padding:0;border:0;background:none;accent-color:var(--ink);min
 .login{display:grid;gap:10px;padding-top:6px;text-align:center}.login header{color:var(--soft);font:600 16px/1.5 var(--head)}
 .login form{text-align:left}.login .alt{display:grid;justify-items:center;margin-top:6px}.login .alt .link{text-align:center}
 .login .crest{width:min(34vw,150px);height:auto;margin:0 auto}
+
+/* ร่างไพรม์และเกณฑ์ */
+.pb{display:grid;grid-template-columns:1fr 1fr;gap:12px;text-align:center;margin-top:16px}.pb .bust{width:100%;max-width:200px;margin:0 auto 6px}.pb b{display:block;font-size:20px;line-height:1.35}
+.prow{display:grid;grid-template-columns:52px 1fr 30px;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}.prow b{display:block;line-height:1.35}.prow small{display:block;color:var(--soft);font-size:14px;line-height:1.5}.prow output{text-align:right;font:600 22px/1 var(--serif);font-feature-settings:"lnum"}
+.prow button{width:52px;min-height:44px;padding:0;border:0;display:grid;align-items:center}.prow button:disabled{opacity:1}.prow button i{display:block;width:48px;height:28px;border-radius:14px;background:var(--track);box-shadow:inset 0 0 0 1px var(--soft);position:relative}.prow button i:after{content:"";position:absolute;left:4px;top:4px;width:20px;height:20px;border-radius:50%;background:var(--soft)}
+.prow [aria-checked=true] i{background:var(--c);box-shadow:none}.prow [aria-checked=true] i:after{left:24px;background:var(--on-dark)}.prow button:disabled i{opacity:.6}.prow.off b{color:var(--soft);font-weight:400}
+fieldset{border:1px solid var(--line);border-radius:var(--r);padding:10px 14px 14px;margin:0;display:grid;gap:10px}legend{padding:0 6px;font-weight:600}.need{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pk{padding:14px 0;border-bottom:1px solid var(--line)}.pk>b,.pk>span{display:block}.pk .chips{margin-top:8px}

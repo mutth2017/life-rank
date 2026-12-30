@@ -8,11 +8,28 @@ export const AREAS = {
   zh: { name: "จีน", short: "จีน", credit: 1, color: "#4c7a3e", part: "zh", measure: ["จำนวนคำที่รู้"] },
 };
 export const AREA_IDS = Object.keys(AREAS);
+// ด้านที่ผู้เล่นเพิ่มเอง รหัสขึ้นต้นด้วย x- (อยู่ในเหตุการณ์ของผู้เล่น ไม่ได้อยู่ในไฟล์นี้)
+const OWN_COLORS = ["#7a5ca8", "#b3486b", "#3f7f9c", "#8a6d3b", "#5d7a2e", "#a65a1f"];
+export function addArea(k, name, goals, i) {
+  const n = String(name).replace(/[<>&"']/g, "").trim().slice(0, 30);
+  AREAS[k] = { name: n, short: n, credit: 4, color: OWN_COLORS[i % OWN_COLORS.length], custom: true, measure: ["ผลที่วัดได้"] };
+  LADDER[k] = goals.slice(0, 27).map(g => [String(g).slice(0, 160), "เป้าที่ตั้งเอง"]);
+}
 // ชื่อแรงค์เริ่มต้น เปลี่ยนในเกมได้ที่ ตั้งค่า > ชื่อที่แสดง (TIERS คือชื่อที่ใช้อยู่ตอนนี้)
 export const TIER_NAMES = ["Iron", "Bronze", "Silver", "Gold", "Platinum", "Diamond", "Ascendant", "Immortal", "Radiant"];
 export const TIERS = [...TIER_NAMES];
 export const setTierNames = names => TIER_NAMES.forEach((t, i) => { TIERS[i] = String(names?.[i] ?? "").replace(/[<>&"']/g, "").trim().slice(0, 24) || t; });
 export const CREDIT_SUM = 18;
+// ผลสอบจริงที่ต้องมีเพื่อเข้าแรงค์ [ผู้เล่น 30 ธ.ค. 2026] แต่ละคนแก้ของตัวเองได้ในเกม
+// need: ค่าที่ต้องได้เพื่อเข้า Bronze ... Radiant (null = แรงค์นั้นใช้การสอบนี้ไม่ได้) ผ่านการสอบใดการสอบหนึ่งก็พอ low: true = ยิ่งต่ำยิ่งดี
+// อังกฤษเทียบ CEFR ตามเป้าใน LADDER: Gold = B2, Diamond = C1, Immortal = C2 (TOEIC วัดไม่ถึง C2) ค่าระหว่างนั้นคือค่าที่ Claude ประมาณ [C]
+export const CRIT = {
+  eng: { years: 2, tests: [
+    { name: "IELTS", need: [null, null, 5.5, 6.5, 7, 7.5, 8.5, 8.5] },
+    { name: "TOEIC", need: [null, null, 785, 865, 945, 965, null, null] },
+    { name: "EF SET", need: [null, null, 51, 56, 61, 66, 71, 71] }] },
+  zh: { years: 2, tests: [{ name: "HSK ระดับ", need: [null, null, 3, 4, 5, 6, 7, 7] }] },
+};
 export const CREDIT_PRESETS = {
   "ปกติ": { pharm: 5, body: 4, eng: 4, invest: 2, speak: 2, zh: 1 },
   "ช่วงสอบ": { pharm: 6, body: 4, eng: 3, invest: 2, speak: 2, zh: 1 },

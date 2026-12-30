@@ -10,7 +10,7 @@ self.addEventListener("fetch", e => {
   if (e.request.method !== "GET" || u.origin !== location.origin) return;   // ข้อมูลส่วนตัวไม่ผ่านแคชนี้
   e.respondWith((async () => {
     const c = await caches.open(C), old = await c.match(e.request, { ignoreSearch: true }) || (e.request.mode === "navigate" ? await c.match("./") : undefined);
-    const net = fetch(e.request).then(r => { if (r.ok) c.put(e.request, r.clone()); return r; });
+    const net = fetch(e.request).then(r => { if (r.ok && !u.search) c.put(e.request, r.clone()); return r; });
     if (!old) return net;
     e.waitUntil(net.catch(() => {}));
     return Promise.race([net.catch(() => old), new Promise(r => setTimeout(r, 2500, old))]);

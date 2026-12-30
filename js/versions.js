@@ -1,6 +1,6 @@
 // ตัวเราเอง 3 เวอร์ชันใน 1 ปี: ขยันเท่ากัน ต่างกันที่ความเก่ง ใช้กติกาเดียวกับเกมจริง (applyRR, gateResult)
 // ตัวเลขความเก่งและเวลาทั้งหมดในไฟล์นี้คือค่าที่ Claude ประมาณ [C] ไม่ใช่ข้อมูลจริง ไม่บันทึกอะไร และไม่กระทบแรงค์
-import { AREA_IDS, CREDIT_SUM } from "./areas.js";
+import { AREA_IDS } from "./areas.js";
 import { CFG, applyRR, gateResult, checkPos, ruleAt } from "./rules.js";
 
 export const YEAR = 52, RUNS = 120;
@@ -46,7 +46,7 @@ function pharmYear(v, effort, rnd, rule) {
   }
   return out;
 }
-const memo = {};
+const memo = {};   // ด้านที่ผู้เล่นเพิ่มเองไม่มีตัวเลขประมาณ จึงคิดเฉพาะด้านเริ่มต้นที่เลือกไว้
 // ค่าเฉลี่ยของการจำลอง RUNS ครั้งต่อเวอร์ชัน: [{ id, name, color, pos: { ด้าน: [53 ค่า] }, overall: [53 ค่า] }]
 export function project(credits, effort) {
   const rule = ruleAt(CFG.seasonStart);
@@ -57,5 +57,5 @@ export function project(credits, effort) {
     for (const k of AREA_IDS) if (k !== "pharm") { const c = checkWeeks(k, v, effort); pos[k] = sum.map((_, w) => checkPos(c.filter(t => t <= w).length)); }
     return { ...v, pos };
   });
-  return base.map(v => ({ ...v, overall: v.pos.pharm.map((_, w) => AREA_IDS.reduce((a, k) => a + v.pos[k][w] * credits[k], 0) / CREDIT_SUM) }));
+  return base.map(v => ({ ...v, overall: v.pos.pharm.map((_, w) => AREA_IDS.reduce((a, k) => a + v.pos[k][w] * credits[k], 0) / AREA_IDS.reduce((a, k) => a + credits[k], 0)) }));
 }
