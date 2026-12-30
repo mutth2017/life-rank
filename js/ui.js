@@ -1,7 +1,7 @@
 // หน้าจอทั้งหมด: อ่านสถานะจาก rules.js แล้ววาด ไม่มีกติกาอยู่ในไฟล์นี้
 import * as R from "./rules.js";
 import * as DB from "./store.js";
-import { AREAS, AREA_IDS, CREDIT_PRESETS, CREDIT_SUM, LADDER, TIERS, TIER_NAMES, setTierNames } from "./areas.js";
+import { AREAS, AREA_IDS, CREDIT_PRESETS, CREDIT_SUM, CRIT, LADDER, TIERS, TIER_NAMES, setTierNames } from "./areas.js";
 import { bust, crest, gem, gateCrest, flourish, setCrestSet } from "./art.js";
 import { textToPack } from "./textimport.js";
 import { fromMira, isMira } from "./mira.js";
@@ -21,12 +21,16 @@ let S, lib, W;
 function refresh() { S = R.derive(DB.state.events); setTierNames(S.settings.tiers); setCrestSet(S.settings.crest || "3d", () => { if (!app.classList.contains("full") && !app.contains(document.activeElement)) render(); }); lib = R.libraryOf(DB.state.packs, S); W = R.focusWeek(R.weekState(S), lib, S); }
 const go = h => { if (location.hash === h) render(); else location.hash = h; };
 let sayT; function say(t) { $("#say").innerHTML = `<div class="toast">${esc(t)}</div>`; clearTimeout(sayT); sayT = setTimeout(() => { $("#say").innerHTML = ""; }, 2600); }
-const lit = pos => Object.fromEntries(AREA_IDS.map(k => [AREAS[k].part, Math.sqrt((pos[k] || 0) / 2700) * .98 + (pos[k] ? .02 : .03)]));
+// ด้านที่เพิ่มเองใช้ส่วนของรูปปั้นที่ว่างจากด้านที่ไม่ได้เลือก ถ้าไม่มีส่วนว่างจะอยู่ในรายการอย่างเดียว
+const partsOf = on => { const free = AREA_IDS.filter(k => !on.includes(k)).map(k => AREAS[k].part); return on.map(k => [k, AREAS[k].custom ? free.shift() : AREAS[k].part]).filter(x => x[1]); };
+const tint = (on = S.on) => Object.fromEntries(partsOf(on).filter(([k]) => AREAS[k].custom).map(([k, p]) => [p, AREAS[k].color]));
+const isNew = () => !S.picked && !S.hist.length && !S.rounds.length;
+const lit = (pos, on = S.on) => Object.fromEntries(partsOf(on).map(([k, part]) => [part, Math.sqrt((pos[k] || 0) / 2700) * .98 + (pos[k] ? .02 : .03)]));
 
 // บันทึกเหตุการณ์ แล้วฉลองถ้ามีด้านใดขึ้นขั้น
 async function log(type, data) {
   const a = S; await DB.add(type, data); refresh();
-  const step = p => Math.floor(p / 100), up = AREA_IDS.find(k => step(S.pos[k]) > step(a.pos[k]));
+  const step = p => Math.floor(p / 100), up = S.on.find(k => step(S.pos[k]) > step(a.pos[k]));
   if (up || step(S.overall) > step(a.overall)) celebrate(a, up);
 }
 function celebrate(a, area) {
@@ -55,6 +59,7 @@ const nextTopics = () => R.weekTopics(S, lib, W.quizWeek);
 function todayNext() {
   const L = DB.state.live;
   if (L && !L.area) return ["resume", "ทำข้อสอบต่อ", `${KIND[L.kind]} ข้อ ${L.i + 1} จาก ${L.qs.length}`];
+  if (isNew()) return ["#/prime", "เลือกด้านที่อยากพัฒนา", "ทุกคนเริ่มที่แรงค์แรกเหมือนกัน"];
   if (!lib.questions.length) return ["#/library", "นำเข้าข้อสอบชุดแรก", "เลือกไฟล์ที่ได้จาก Claude"];
   if (W.sunOpen) return ["#/exam", "เริ่มสอบ", "สอบประจำสัปดาห์ 20 ข้อ ก่อน 20:00 น."];
   if (W.gateOpen) return ["#/gate", "เริ่มด่านเลื่อนแรงค์", "เคสเภสัช 20 ข้อ ไม่ผ่านก็ไม่เสีย RR"];
@@ -79,7 +84,7 @@ function placement() {
   const P = R.placement(S), left = P.filter(x => !x.done);
   if (!left.length || W.day > R.addDays(S.start, 28)) return "";
   const x = left.find(x => x.area !== "pharm") || left[0], k = x.area;
-  return `<div class="note"><b>วัดจุดเริ่มต้น ${6 - left.length}/6 ด้าน</b><br>ต่อไป: <a href="#/${k === "pharm" ? "pharm" : "area/" + k}">${AREAS[k].short} · ${esc(k === "pharm" ? "ซ้อมหรือสอบรอบแรก" : LADDER[k][0][0])}</a></div>`;
+  return `<div class="note"><b>วัดจุดเริ่มต้น ${P.length - left.length}/${P.length} ด้าน</b><br>ต่อไป: <a href="#/${k === "pharm" ? "pharm" : "area/" + k}">${AREAS[k].short} · ${esc(k === "pharm" ? "ซ้อมหรือสอบรอบแรก" : LADDER[k][0][0])}</a></div>`;
 }
 // ---------- หน้าแรก ----------
 function home() {
@@ -102,7 +107,7 @@ function pharm() {
   ${R.reviewIndex(S, lib).length ? q("#/review", "ทบทวน", "เลือกวิชาและบท: Short note, Flashcard, ควิซ") : ""}
   ${q("#/plan", "แผนรายสัปดาห์", plan.list.length ? `เน้น ${esc(plan.list.map(x => x.subject).join(", "))}` : "จัดเวลาจันทร์ถึงอาทิตย์")}${q("#/exams", "ตารางสอบ", W.exam ? `${esc(W.exam.subject)} ${W.examIn ? `อีก ${W.examIn} วัน` : "วันนี้"}` : "เพิ่มวันสอบเพื่อให้แอปเน้นวิชานั้น")}</div>
   <p class="small soft" style="margin-top:10px">${W.paused ? "กดพักไว้ สัปดาห์นี้ไม่ต้องสอบ" : W.done?.kind === "free" ? "ทำล่วงหน้าแล้ว วันอาทิตย์นี้ว่างได้เลย" : ""}</p>${W.pre ? "" : `<button class="link" data-a="pause">${W.paused ? "ยกเลิกการพัก" : "พักสัปดาห์นี้"}</button>`}</section>
-  <section class="sec"><h2>เป้าของด้านอื่น</h2><div class="quests">${AREA_IDS.filter(k => k !== "pharm").map(k => q("#/area/" + k, AREAS[k].short, esc(LADDER[k][S.checks[k].length]?.[0] || "ผ่านครบทุกเป้าแล้ว"))).join("")}</div></section>
+  <section class="sec"><h2>เป้าของด้านอื่น</h2><div class="quests">${S.on.filter(k => k !== "pharm").map(k => q("#/area/" + k, AREAS[k].short, esc(LADDER[k][S.checks[k].length]?.[0] || "ผ่านครบทุกเป้าแล้ว"))).join("")}${q("#/prime", "ร่างไพรม์", "เลือกด้านที่อยากพัฒนา")}</div></section>
   ${rusty.length ? `<section class="sec"><h2>หัวข้อเริ่มลืม</h2><p class="soft small">พลาดบ่อย 2 รอบติด จะกลับมาในการ์ดและรอบหน้า</p><ul class="list">${rusty.map(([id, t]) => `<li class="row"><span>${topicName(id)}</span><span class="soft">${pct(t.ok / t.n)}</span></li>`).join("")}</ul></section>` : ""}
   ${tips.length ? `<section class="sec"><h2>คำแนะนำของเภสัช</h2><ul class="list">${tips.filter(b => S.books[b.id] !== 3).map(bookItem).join("") || `<li class="soft">ทำครบแล้ว</li>`}</ul></section>` : ""}
   ${st.all ? `<p class="soft small" style="margin-top:20px">ข้อที่ยังไม่เคยเจอเหลือ ${st.fresh} จาก ${st.all} ข้อ${st.weeks < 3 ? " ใกล้หมดแล้ว ขอชุดใหม่จาก Claude ได้เลย" : ` พอราว ${st.weeks} สัปดาห์`}</p>` : ""}`;
@@ -278,7 +283,7 @@ function startReview(topic, more = false) {
 }
 const SUBJ = { "ENG-COUNTER": "อังกฤษ", "ZH-HSK1": "จีน HSK 1" };
 function review(arg) {
-  const all = R.reviewIndex(S, lib), id = arg && decodeURIComponent(arg), t = id && all.flatMap(s => s.topics).find(t => t.id === id);
+  const all = R.reviewIndex(S, lib).filter(x => S.on.includes(x.area)), id = arg && decodeURIComponent(arg), t = id && all.flatMap(s => s.topics).find(t => t.id === id);
   const row = (a, name, sub, on = true) => a[0] === "#" ? `<a href="${a}"><span>${name}<small>${sub}</small></span>${arrow}</a>` : `<button data-a="${a}" ${on ? "" : "disabled"}><span>${name}<small>${sub}</small></span>${arrow}</button>`;
   if (t) {
     const e = esc(id), L = DB.state.live, last = S.practices.filter(p => p.topic === id).at(-1);
@@ -314,17 +319,58 @@ function practice(k, vg) {
   ${d.length ? `<ul class="list">${d.map(x => `<li class="row"><span>${x.vocab ? KIND.vocab : KIND.drill}<small>${D(x.day)}</small></span><span>${x.right}/${x.n}${x.vocab && R.vocabPassed(x) ? ` <b class="good">ผ่าน</b>` : ""}</span></li>`).join("")}</ul>` : ""}</section>`;
 }
 function area(k) {
-  const A = AREAS[k]; if (!A || A.quiz) { location.replace("#/"); return ""; }
-  const n = S.checks[k].length, L = LADDER[k], cur = L[n], from = Math.max(0, Math.min(L.length - 3, Math.floor(n / 3) * 3)), M = S.measures.filter(m => m.area === k), books = lib.books.filter(b => b.area === k), tips = books.filter(b => b.author === "-" && S.books[b.id] !== 3), book = books.find(b => b.author !== "-" && S.books[b.id] !== 3), read = books.filter(b => S.books[b.id] === 3);
+  const A = AREAS[k]; if (!A || A.quiz || !S.on.includes(k)) { location.replace("#/"); return ""; }
+  const n = S.checks[k].length, L = LADDER[k], cur = L[n], from = Math.floor(Math.min(n, L.length - 1) / 3) * 3, M = S.measures.filter(m => m.area === k), books = lib.books.filter(b => b.area === k), tips = books.filter(b => b.author === "-" && S.books[b.id] !== 3), book = books.find(b => b.author !== "-" && S.books[b.id] !== 3), read = books.filter(b => S.books[b.id] === 3);
   const vg = R.vocabGoal(S, k), vt = vg ? S.drills.filter(d => d.area === k && d.vocab && d.t > (S.checks[k].at(-1)?.t || 0) && R.vocabPassed(d)).at(-1) : null, proof = vt && /^รู้คำ/.test(cur?.[0] || "") ? `สุ่มทดสอบในแอป ${vt.right}/${vt.n} (${D(vt.day)})` : "";
   return `${back("#/pharm", "เควสต์")}<div style="--c:${A.color}">${rankRow(S.pos[k], `${A.name} · ${S.credits[k]} หน่วยกิต`, 0).replace(/<div class="rr">.*?<\/div>/, "")}
-  <section class="sec"><h2>${n >= L.length ? "ผ่านเป้าที่วางไว้ครบแล้ว" : from >= 24 ? `ช่วงสุดท้ายของ ${TIERS[8]}` : `เส้นทางสู่ ${TIERS[Math.floor(from / 3) + 1]}`}</h2><ol class="path">${L.slice(from, from + 3).map(([t, how], i) => { const x = from + i, done = S.checks[k][x]; return `<li class="${x < n ? "ok" : x === n ? "cur" : ""} ${i === 2 ? "gate" : ""}"><b>${i === 2 ? "ด่าน: " : ""}${esc(t)}</b><small>${done ? `ผ่าน ${D(done.day)}${done.note ? ` · ${esc(done.note)}` : ""}` : esc(how)}</small></li>`; }).join("")}</ol>
-  ${cur ? `<form data-f="check" data-k="${k}"><label>หลักฐานหรือตัวเลขที่ได้<input name="note" maxlength="200" required value="${esc(proof)}" placeholder="เช่น ค่าที่วัด วันที่ หรือลิงก์คลิป"></label><button class="go">ผ่านเป้า “${esc(cur[0])}”</button></form>` : `<div class="note">ถึง ${TIERS[8]} 3 แล้ว ครบทุกเป้าของด้านนี้</div>`}
+  <section class="sec"><h2>${n >= L.length ? "ผ่านเป้าที่วางไว้ครบแล้ว" : from >= 24 ? `ช่วงสุดท้ายของ ${TIERS[8]}` : `เส้นทางสู่ ${TIERS[Math.floor(from / 3) + 1]}`}</h2><ol class="path">${L.slice(from, from + 3).map(([t, how], i) => { const x = from + i, done = S.checks[k][x]; return `<li class="${x < n ? "ok" : x === n ? "cur" : ""} ${x % 3 === 2 ? "gate" : ""}"><b>${x % 3 === 2 ? "ด่าน: " : ""}${esc(t)}</b><small>${done ? `ผ่าน ${D(done.day)}${done.note ? ` · ${esc(done.note)}` : ""}` : esc(how)}</small></li>`; }).join("")}</ol>
+  ${cur && n % 3 === 2 && !R.scoreOk(S, k, (n + 1) / 3, W.day) ? `<div class="note"><b>ด่านนี้ต้องมีผลสอบจริงก่อน</b><br>${esc(needText(k, (n + 1) / 3))} และยังไม่หมดอายุ</div>` : cur ? `<form data-f="check" data-k="${k}"><label>หลักฐานหรือตัวเลขที่ได้<input name="note" maxlength="200" required value="${esc(proof)}" placeholder="เช่น ค่าที่วัด วันที่ หรือลิงก์คลิป"></label><button class="go">ผ่านเป้า “${esc(cur[0])}”</button></form>` : (n >= 27 ? `<div class="note">ถึง ${TIERS[8]} 3 แล้ว ครบทุกเป้าของด้านนี้</div>` : `<div class="note"><a href="#/own/${k}">เพิ่มเป้าต่อไป</a> เพื่อไต่แรงค์ต่อ</div>`)}
   ${n ? `<button class="link" data-a="undoCheck:${k}">กดผิด ย้อนเป้าล่าสุด</button>` : ""}</section>
+  ${scores(k)}
   ${practice(k, vg)}
   <section class="sec"><h2>บันทึกค่าที่วัดได้</h2><form data-f="measure" data-k="${k}"><label>วัดอะไร<select name="label">${A.measure.map(m => `<option>${esc(m)}</option>`).join("")}</select></label><label>ค่า<input name="value" type="number" step="any" inputmode="decimal" required></label><button>บันทึก</button></form>
   ${M.length ? A.measure.filter(l => M.some(m => m.label === l)).map(l => { const v = M.filter(m => m.label === l), a = v[0], b = v.at(-1); return `<ul class="list"><li class="row"><span>${esc(l)}<small>${v.length > 1 ? `วันแรก ${a.value} (${D(a.day)})` : D(a.day)}</small></span><b>${b.value}${v.length > 1 ? ` <span class="soft">(${sign(+(b.value - a.value).toFixed(1))})</span>` : ""}</b></li></ul>`; }).join("") : ""}</section>
   ${books.length ? `<section class="sec"><h2>แนะนำสำหรับจุดอ่อน</h2>${book || tips.length ? `<ul class="list">${tips.map(bookItem).join("")}${book ? bookItem(book) : ""}</ul>` : `<p class="soft small">วัดผลครบทุกเล่มแล้ว ขอเล่มใหม่จาก Claude ได้</p>`}${read.length ? `<details><summary>เล่มที่วัดผลแล้ว ${read.length}</summary><ul class="list">${read.map(bookItem).join("")}</ul></details>` : ""}</section>` : ""}</div>`;
+}
+// ---------- ผลสอบจริงและเกณฑ์ของแต่ละแรงค์ ----------
+const needText = (k, tier) => R.needAt(S, k, tier).map(t => `${t.name} ${t.need[tier - 1]}${t.low ? " หรือต่ำกว่า" : " ขึ้นไป"}`).join(" หรือ ");
+function scores(k) {
+  const C = R.critOf(S, k), X = S.scores.filter(x => x.area === k).sort((a, b) => a.day < b.day ? 1 : -1), cap = R.scoreCap(S, k, W.day), next = [1, 2, 3, 4, 5, 6, 7, 8].find(t => t > cap && R.needAt(S, k, t).length), held = R.checkPos(S.checks[k].length) > S.pos[k];
+  return `<section class="sec" id="scores"><h2>ผลสอบจริง</h2>${!C.tests.length ? `<p class="soft small">ด้านนี้ยังไม่ใช้ผลสอบ ผ่านแรงค์ด้วยเป้าด้านบน</p>` : `<p class="soft small">${next ? `เข้า ${TIERS[next]} ต้องได้ ${esc(needText(k, next))}` : "มีผลสอบถึงเกณฑ์สูงสุดแล้ว"} ผลสอบใช้ได้ ${C.years} ปีนับจากวันสอบ</p>
+  ${held ? `<div class="note">ผ่านเป้าถึง ${R.rankName(R.checkPos(S.checks[k].length))} แล้ว แต่แรงค์อยู่ที่ ${R.rankName(S.pos[k])} จนกว่าจะมีผลสอบที่ถึงเกณฑ์และยังไม่หมดอายุ</div>` : ""}
+  ${X.length ? `<ul class="list">${X.map(x => { const end = R.expires(S, x), live = end > W.day; return `<li class="row"><span><b>${esc(x.test)} ${x.value}</b><small>สอบ ${D(x.day, { dateStyle: "medium" })} · ${live ? `ใช้ได้ถึง ${D(R.addDays(end, -1), { dateStyle: "medium" })}` : `<span class="down">หมดอายุแล้ว</span>`}</small></span><button data-a="scoreDel:${esc(x.id)}">ลบ</button></li>`; }).join("")}</ul>` : ""}
+  <form data-f="score" data-k="${k}"><label>การสอบ<select name="test">${C.tests.map(t => `<option>${esc(t.name)}</option>`).join("")}</select></label><label>ผลที่ได้<input name="value" type="number" step="any" min="0" inputmode="decimal" required></label><label>วันที่สอบ<input name="day" type="date" max="${W.day}" required></label><button>เพิ่มผลสอบ</button></form>`}
+  <a class="back" href="#/crit/${k}">ตั้งเกณฑ์ของฉัน ›</a>${AREAS[k].custom ? `<a class="back" href="#/own/${k}">แก้ชื่อและเป้า ›</a>` : ""}</section>`;
+}
+function crit(k) {
+  if (!AREAS[k] || AREAS[k].quiz || !S.on.includes(k)) { location.replace("#/prime"); return ""; }
+  const C = R.critOf(S, k), T = [...C.tests, { name: "", need: [] }];
+  return `${back("#/area/" + k, AREAS[k].name)}<h1>เกณฑ์ผ่านแรงค์ของฉัน</h1><p class="soft">ใส่ค่าที่ต้องได้ก่อนเข้าแต่ละแรงค์ ช่องที่เว้นว่างแปลว่าใช้การสอบนี้เข้าแรงค์นั้นไม่ได้ ถ้ามีหลายการสอบ ผ่านอย่างใดอย่างหนึ่งก็พอ แรงค์ที่ไม่มีเกณฑ์เลยใช้แค่เป้า</p>
+  <form data-f="crit" data-k="${k}"><label>ผลสอบมีอายุ<select name="years">${[1, 2].map(n => `<option value="${n}" ${n === C.years ? "selected" : ""}>${n} ปี</option>`).join("")}</select></label>
+  ${T.map((t, i) => `<fieldset><legend>${t.name ? esc(t.name) : "เพิ่มการสอบหรือค่าที่วัด"}</legend><label>ชื่อ<input name="n${i}" maxlength="40" value="${esc(t.name)}" placeholder="เช่น คะแนนผู้ฟังเต็ม 5"></label><label>นับว่าผ่านเมื่อ<select name="l${i}"><option value="">ได้เท่านี้ขึ้นไป</option><option value="1" ${t.low ? "selected" : ""}>ได้เท่านี้หรือต่ำกว่า</option></select></label><div class="need">${TIERS.slice(1).map((r, j) => `<label>${r}<input name="v${i}_${j}" type="number" step="any" min="0" inputmode="decimal" value="${t.need[j] ?? ""}"></label>`).join("")}</div></fieldset>`).join("")}
+  <p class="soft small">ลบการสอบได้โดยลบชื่อออก</p><button class="go">บันทึกเกณฑ์</button></form>
+  ${S.crit[k] && CRIT[k] !== S.crit[k] ? `<button class="link" data-a="critReset:${k}">กลับไปใช้เกณฑ์เริ่มต้น</button>` : ""}`;
+}
+// ---------- ร่างไพรม์: แรงค์สูงสุดของทุกด้านที่เลือก ----------
+function prime() {
+  const on = local.areas ||= [...S.on], same = on.length === S.on.length, c = same ? S.credits : R.spread(on), first = isNew();
+  const top = Object.fromEntries(partsOf(on).map(([, p]) => [p, 1])), cur = lit(S.pos, on);
+  const line = k => { const n = S.checks[k].length, cap = k === "pharm" ? 8 : R.scoreCap(S, k, W.day), t = Math.floor(S.pos[k] / 300) + 1; if (k === "pharm") return S.pharm.tier < 8 ? `ต่อไป ด่าน ${TIERS[S.pharm.tier + 1]} สอบในเกม` : "ถึงร่างไพรม์แล้ว"; return t > 8 ? "ถึงร่างไพรม์แล้ว" : `ต่อไป ${TIERS[t]}: ${cap < t && needText(k, t) || (LADDER[k][t * 3 - 1] || LADDER[k][n] || ["เพิ่มเป้าต่อไป"])[0]}`; };
+  return `${first ? "" : back("#/progress", "จัดอันดับ")}<h1>ร่างไพรม์ของฉัน</h1><p class="soft">ทุกคนเริ่มที่ ${TIERS[0]} I และมี ${TIERS[8]} เป็นร่างไพรม์เหมือนกัน ต่างกันที่ด้านที่เลือกและเกณฑ์ของแต่ละด้าน</p>
+  <div class="pb"><div>${bust(cur, cur, tint(on))}<span class="soft small">ตอนนี้</span><b class="rk">${R.rankName(S.overall)}</b></div><div>${bust(top, top, tint(on))}<span class="soft small">ร่างไพรม์</span><b class="rk">${TIERS[8]}</b></div></div>
+  <section class="sec"><div class="row"><h2>ด้านที่พัฒนา ${on.length} ด้าน</h2><span class="soft small">หน่วยกิต</span></div>
+  ${S.all.map(k => { const yes = on.includes(k); return `<div class="prow ${yes ? "" : "off"}" style="--c:${AREAS[k].color}"><button data-a="areaOn:${k}" role="switch" aria-checked="${yes}" aria-label="${AREAS[k].name}" ${k === "pharm" ? "disabled" : ""}><i></i></button><span><b>${AREAS[k].name}</b><small>${yes ? `${R.rankName(S.pos[k])}<br>${esc(line(k))}` : "ไม่ได้เลือก"}</small></span><output>${yes ? c[k] : ""}</output></div>`; }).join("")}
+  <div class="gap"><a class="btn" href="#/own">+ เพิ่มด้านของฉันเอง</a></div>
+  ${same && !first ? "" : `<div class="gap"><button class="go" data-a="saveAreas">${first ? "เริ่มเล่น" : "ใช้ด้านเหล่านี้"}</button></div>`}
+  <p class="soft small" style="margin-top:10px">ด้านที่ปิดจะไม่แสดงและไม่ถ่วงแรงค์รวม หน่วยกิตแบ่งใหม่ให้ครบ ${CREDIT_SUM} แล้วปรับเองได้ในหน้าจัดอันดับ เปิดกลับมาเมื่อไร แรงค์เดิมของด้านนั้นยังอยู่</p></section>`;
+}
+// ---------- เพิ่มหรือแก้ด้านของตัวเอง ----------
+function own(k) {
+  const A = AREAS[k]?.custom && S.all.includes(k) ? AREAS[k] : null, n = A ? S.checks[k].length : 0, L = A ? LADDER[k].map(g => g[0]) : [];
+  return `${back(A ? "#/area/" + k : "#/prime", A ? A.name : "ร่างไพรม์")}<h1>${A ? "แก้ชื่อและเป้า" : "เพิ่มด้านของฉันเอง"}</h1><p class="soft">เช่น ดนตรี วิจัย เขียนโปรแกรม หรือภาษาอื่น เริ่มที่ ${TIERS[0]} I เหมือนด้านอื่น</p>
+  <form data-f="own" data-k="${A ? k : ""}"><label>ชื่อด้าน<input name="name" maxlength="30" required value="${A ? A.name : ""}" placeholder="เช่น ดนตรี"></label>
+  <label>เป้า${n ? `ที่เหลือ (ผ่านแล้ว ${n} ข้อ แก้ไม่ได้)` : ""} บรรทัดละข้อ เรียงจากง่ายไปยาก<textarea name="goals" ${n >= 27 ? "" : n ? "" : "required"} maxlength="5000" placeholder="เล่นเพลงแรกจบ 1 เพลง\nซ้อมครบ 12 ครั้งใน 6 สัปดาห์\nเล่นให้เพื่อนฟัง 1 เพลง">${esc(L.slice(n).join("\n"))}</textarea></label>
+  <p class="soft small">ผ่าน 1 เป้าได้ 1 ขั้น ทุกข้อที่ 3 เป็นด่านขึ้นแรงค์ใหญ่ เริ่มจาก 3 ข้อก่อนแล้วค่อยเพิ่มได้ ครบ 27 ข้อคือ ${TIERS[8]} III</p><button class="go">${A ? "บันทึก" : "เพิ่มด้านนี้"}</button></form>`;
 }
 const BOOK = ["ยังไม่เริ่ม", "กำลังอ่าน", "พร้อมวัดผล", "วัดผลแล้ว"];
 const bookItem = b => `<li><b>${esc(b.title)}</b><small>${b.author === "-" ? "" : esc(b.author)}${b.chapters ? " · " + esc(b.chapters) : ""}<br>${esc(b.why)}<br>วัดผล: ${esc(b.measure)}</small><button style="margin-top:8px" data-a="book:${esc(b.id)}">${BOOK[S.books[b.id] || 0]}</button></li>`;
@@ -342,15 +388,15 @@ function mainChart() {
 }
 function progress() {
   const old28 = R.accuracy(S.rounds.filter(r => R.diffDays(r.day, W.day) <= 28), "old"), T = Object.entries(S.topics).sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n);
-  const c = local.credits ||= { ...S.credits }, sum = AREA_IDS.reduce((a, k) => a + c[k], 0), same = AREA_IDS.every(k => c[k] === S.credits[k]);
+  const c = local.credits ||= { ...S.credits }, sum = S.on.reduce((a, k) => a + c[k], 0), same = S.on.every(k => c[k] === S.credits[k]);
   return `<h1>จัดอันดับ</h1><div style="height:12px"></div>${seg([["#/progress", "ภาพรวม", true], ["#/coach", "วิเคราะห์รายเดือน", false]])}
-  ${rankRow(S.overall, "แรงค์รวม")}${bar(S.overall % 100 / 100)}<p><a href="#/rivals">แข่งกับ AI 3 คน</a></p><p><a href="#/versions">เทียบกับตัวเอง 3 เวอร์ชัน</a></p><p><a href="#/ranks">ดูตราครบ 9 ขั้น</a></p>
+  ${rankRow(S.overall, "แรงค์รวม")}${bar(S.overall % 100 / 100)}<p><a href="#/prime">ร่างไพรม์และด้านที่พัฒนา</a></p><p><a href="#/rivals">แข่งกับ AI 3 คน</a></p><p><a href="#/versions">เทียบกับตัวเอง 3 เวอร์ชัน</a></p><p><a href="#/ranks">ดูตราครบ 9 ขั้น</a></p>
   ${S.hist.length ? mainChart() + `<details style="margin-top:10px"><summary>ดูเป็นตาราง</summary><table><tr><th>วันที่</th><th>แรงค์รวม</th></tr>${series(h => h.overall).slice(1).slice(-20).reverse().map(([d, v]) => `<tr><td>${D(d)}</td><td>${R.rankName(v)} · ${Math.floor(v % 100)} RR</td></tr>`).join("")}</table></details>` : `<p class="soft small">กราฟจะขึ้นหลังสอบรอบแรกหรือผ่านเป้าแรก</p>`}
-  <section class="sec"><div class="row"><h2>6 ด้าน</h2><span class="soft small">หน่วยกิต</span></div>
-  ${AREA_IDS.map(k => { const r = R.rankAt(S.pos[k]), full = k === "pharm" && W.gate.full; return `<div class="arow">${gem(r.tier, r.step)}<a href="#/${k === "pharm" ? "pharm" : "area/" + k}">${AREAS[k].name}<small>${R.rankName(S.pos[k])}${k === "pharm" ? ` · ${full ? 100 : r.rr} RR` : ""}</small>${bar(k === "pharm" ? (full ? 1 : r.rr / 100) : S.checks[k].length % 3 / 3, AREAS[k].color)}</a><div class="cr"><button data-a="cr:${k}:-1" aria-label="ลด${AREAS[k].name}" ${c[k] <= 1 ? "disabled" : ""}>−</button><output>${c[k]}</output><button data-a="cr:${k}:1" aria-label="เพิ่ม${AREAS[k].name}" ${c[k] >= 6 ? "disabled" : ""}>+</button></div></div>`; }).join("")}
+  <section class="sec"><div class="row"><h2>${S.on.length} ด้าน</h2><span class="soft small">หน่วยกิต</span></div>
+  ${S.on.map(k => { const r = R.rankAt(S.pos[k]), full = k === "pharm" && W.gate.full; return `<div class="arow">${gem(r.tier, r.step)}<a href="#/${k === "pharm" ? "pharm" : "area/" + k}">${AREAS[k].name}<small>${R.rankName(S.pos[k])}${k === "pharm" ? ` · ${full ? 100 : r.rr} RR` : ""}</small>${bar(k === "pharm" ? (full ? 1 : r.rr / 100) : S.checks[k].length % 3 / 3, AREAS[k].color)}</a><div class="cr"><button data-a="cr:${k}:-1" aria-label="ลด${AREAS[k].name}" ${c[k] <= 1 ? "disabled" : ""}>−</button><output>${c[k]}</output><button data-a="cr:${k}:1" aria-label="เพิ่ม${AREAS[k].name}" ${c[k] >= R.creditMax(S.on.length) ? "disabled" : ""}>+</button></div></div>`; }).join("")}
   <p style="margin-top:12px" class="small ${sum === CREDIT_SUM ? "soft" : "down"}">รวม ${sum} หน่วยกิต${sum === CREDIT_SUM ? "" : sum > CREDIT_SUM ? ` ต้องลดอีก ${sum - CREDIT_SUM}` : ` ต้องเพิ่มอีก ${CREDIT_SUM - sum}`}</p>
   ${same ? "" : `<div class="gap"><button class="go" data-a="saveCredits" ${sum !== CREDIT_SUM ? "disabled" : ""}>ใช้หน่วยกิตนี้</button></div>`}
-  <div class="chips" style="margin-top:12px">${Object.entries(CREDIT_PRESETS).map(([n, v]) => `<button data-a="preset:${n}">${n === "ปกติ" ? `รีเซ็ต ${AREA_IDS.map(k => v[k]).join("/")}` : n}</button>`).join("")}</div>
+  <div class="chips" style="margin-top:12px">${!R.allDefault(S.on) ? `<button data-a="spread">แบ่งให้อัตโนมัติ</button>` : Object.entries(CREDIT_PRESETS).map(([n, v]) => `<button data-a="preset:${n}">${n === "ปกติ" ? `รีเซ็ต ${AREA_IDS.map(k => v[k]).join("/")}` : n}</button>`).join("")}</div>
   <p class="soft small" style="margin-top:10px">ค่าใหม่มีผลกับ RR ที่ได้หลังจากนี้ แรงค์ที่ได้มาแล้วไม่ลด</p></section>
   <section class="sec"><h2>ความจำของเก่า</h2>${old28.n ? `<div class="big" style="font-size:52px">${pct(old28.p)}</div><p class="soft small">ถูก ${old28.ok} จาก ${old28.n} ข้อใน 4 สัปดาห์ล่าสุด คลาดเคลื่อนได้ราว ±${Math.round(old28.pm * 100)} จุด</p>` : `<p class="soft small">ยังไม่มีข้อของเก่าใน 4 สัปดาห์นี้</p>`}</section>
   ${firstVsNow()}
@@ -384,7 +430,7 @@ function versions() {
   <div id="vs">${versionsView()}</div>
   <label style="margin-top:16px">เลื่อนดูทีละสัปดาห์<input type="range" min="0" max="${YEAR}" value="${local.vw}" data-vw></label>
   ${beat ? `<div class="note" style="margin-top:18px"><b>ความสม่ำเสมอไปได้ไกลกว่าความเก่ง</b><p class="small">คนธรรมดาที่ทำทุกสัปดาห์จบปีที่ ${R.rankName(end(full[0]))} สูงกว่า${beat.name}ที่ทำแค่ครึ่งหนึ่ง ซึ่งจบที่ ${R.rankName(end(beat))}</p></div>` : ""}
-  <section class="sec"><details><summary>แต่ละด้านเมื่อครบ 1 ปี</summary><table class="v3"><tr><th>ด้าน</th>${eff.map(v => `<th>${v.name}</th>`).join("")}</tr>${AREA_IDS.map(k => `<tr><td>${AREAS[k].short}</td>${eff.map(v => `<td>${R.rankName(v.pos[k][YEAR])}</td>`).join("")}</tr>`).join("")}</table><p class="soft small">หุ่นใช้เวลาเท่ากันทุกคน ลงทุนต้องรอผลจริงเป็นเดือน ความเก่งจึงช่วยสองด้านนี้ได้น้อย</p></details>
+  <section class="sec"><details><summary>แต่ละด้านเมื่อครบ 1 ปี</summary><table class="v3"><tr><th>ด้าน</th>${eff.map(v => `<th>${v.name}</th>`).join("")}</tr>${S.on.filter(k => !AREAS[k].custom).map(k => `<tr><td>${AREAS[k].short}</td>${eff.map(v => `<td>${R.rankName(v.pos[k][YEAR])}</td>`).join("")}</tr>`).join("")}</table><p class="soft small">หุ่นใช้เวลาเท่ากันทุกคน ลงทุนต้องรอผลจริงเป็นเดือน ความเก่งจึงช่วยสองด้านนี้ได้น้อย</p></details>
   <details><summary>ตัวเลขพวกนี้มาจากไหน</summary><p class="small">แอปจำลอง 1 ปีด้วยกติกา RR และด่านเลื่อนแรงค์จริงของเกม กับหน่วยกิตที่คุณตั้งไว้ตอนนี้ แต่ระดับความเก่งและเวลาฝึกเป็น<b>ค่าที่ Claude ประมาณ</b> ไม่ได้มาจากข้อมูลของคุณ ใช้ดูทิศทาง ไม่ใช่คำทำนาย</p>
   <table class="v3"><tr><th>สมมติว่า</th>${VERSIONS.map(v => `<th>${v.name}</th>`).join("")}</tr><tr><td>ตอบถูกวันแรก</td>${VERSIONS.map(v => `<td>${pct(chance(v.base, 0))}</td>`).join("")}</tr><tr><td>เภสัชเก่งขึ้นต่อปี (แรงค์ใหญ่)</td>${VERSIONS.map(v => `<td>${v.gain}</td>`).join("")}</tr><tr><td>ฝึกอังกฤษ พูด จีน ลงทุนได้เร็ว</td>${VERSIONS.map(v => `<td>${v.speed} เท่า</td>`).join("")}</tr></table></details></section>`;
 }
@@ -439,10 +485,10 @@ function firstVsNow() {
   return rows.length ? `<section class="sec"><h2>วันแรกเทียบวันนี้</h2><table><tr><th>ค่าที่วัด</th><th>วันแรก</th><th>ล่าสุด</th></tr>${rows.map(v => `<tr><td>${esc(v[0].label)}</td><td>${v[0].value}</td><td>${v.at(-1).value}</td></tr>`).join("")}</table></section>` : "";
 }
 function act(n) {
-  const now = R.actOf(S, W.day), i = Math.max(0, Math.min(now, parseInt(n) || 0)), x = R.actSummary(S, i), up = AREA_IDS.map(k => ({ k, gain: x.b.pos[k] - x.a.pos[k] })).sort((a, b) => b.gain - a.gain);
+  const now = R.actOf(S, W.day), i = Math.max(0, Math.min(now, parseInt(n) || 0)), x = R.actSummary(S, i), up = S.on.map(k => ({ k, gain: (x.b.pos[k] || 0) - (x.a.pos[k] || 0) })).sort((a, b) => b.gain - a.gain);
   return `${back("#/progress", "จัดอันดับ")}<p class="row">${i ? `<a class="back" href="#/act/${i - 1}">‹ แอค ${i}</a>` : "<span></span>"}${i < now ? `<a class="back" href="#/act/${i + 1}">แอค ${i + 2} ›</a>` : ""}</p>
-  <div class="res"><p class="soft">แอค ${i + 1} · ${D(x.from)} – ${D(x.to)}${i === now ? " (ยังไม่จบ)" : ""}</p>${bust(lit(x.b.pos), lit(x.a.pos))}<h1 class="rk" style="font-size:34px">${R.rankName(x.b.overall)}</h1><p class="soft">${R.rankName(x.a.overall)} → ${R.rankName(x.b.overall)}</p><p class="delta ${x.gain < 0 ? "down" : "good"}">${sign(+x.gain.toFixed(1))} RR รวม</p></div>
-  <section class="sec"><h2>แต่ละด้าน</h2><ul class="list">${up.map(({ k, gain }) => `<li class="row"><span>${AREAS[k].name}<small>${R.rankName(x.b.pos[k])}</small></span><b class="${gain > 0 ? "good" : gain < 0 ? "down" : "soft"}">${gain ? sign(gain) : "เท่าเดิม"}</b></li>`).join("")}</ul></section>
+  <div class="res"><p class="soft">แอค ${i + 1} · ${D(x.from)} – ${D(x.to)}${i === now ? " (ยังไม่จบ)" : ""}</p>${bust(lit(x.b.pos), lit(x.a.pos), tint())}<h1 class="rk" style="font-size:34px">${R.rankName(x.b.overall)}</h1><p class="soft">${R.rankName(x.a.overall)} → ${R.rankName(x.b.overall)}</p><p class="delta ${x.gain < 0 ? "down" : "good"}">${sign(+x.gain.toFixed(1))} RR รวม</p></div>
+  <section class="sec"><h2>แต่ละด้าน</h2><ul class="list">${up.map(({ k, gain }) => `<li class="row"><span>${AREAS[k].name}<small>${R.rankName(x.b.pos[k] || 0)}</small></span><b class="${gain > 0 ? "good" : gain < 0 ? "down" : "soft"}">${gain ? sign(gain) : "เท่าเดิม"}</b></li>`).join("")}</ul></section>
   <section class="sec"><h2>เรื่องที่เกิดขึ้น</h2><ul class="list"><li class="row"><span>สอบเภสัช</span><b>${x.rounds} รอบ</b></li>${x.best ? `<li class="row"><span>รอบอาทิตย์ที่ดีที่สุด</span><b>${x.best.right}/${x.best.n}</b></li>` : ""}${x.old.n ? `<li class="row"><span>ของเก่าที่ยังจำได้</span><b>${pct(x.old.p)}</b></li>` : ""}${x.checks.map(c => `<li class="row"><span>${esc(LADDER[c.area][c.i]?.[0] || "ผ่านเป้า")}<small>${AREAS[c.area].short} · ${D(c.day)}</small></span></li>`).join("")}</ul></section>`;
 }
 function coach(m) {
@@ -460,7 +506,7 @@ function coach(m) {
 
 // ---------- คลังและตั้งค่า ----------
 const AUTO = "ส่งอัตโนมัติ ยังไม่ได้ตรวจเอง", isAuto = d => d.checked === "auto";
-const packLine = d => { const n = k => d[k]?.length || 0, parts = [n("questions") && `ข้อสอบ ${n("questions")} ข้อ`, n("cards") && `การ์ด ${n("cards")} ใบ`, n("notes") && `Short note ${n("notes")} หัวข้อ`, n("books") && `หนังสือ ${n("books")} เล่ม`].filter(Boolean); return `${n("questions") || n("cards") || n("notes") ? AREAS[d.area].name + " · " : ""}${parts.join(" · ")}`; };
+const packLine = d => { const n = k => d[k]?.length || 0, parts = [n("questions") && `ข้อสอบ ${n("questions")} ข้อ`, n("cards") && `การ์ด ${n("cards")} ใบ`, n("notes") && `Short note ${n("notes")} หัวข้อ`, n("books") && `หนังสือ ${n("books")} เล่ม`].filter(Boolean); return `${n("questions") || n("cards") || n("notes") && AREAS[d.area] ? AREAS[d.area].name + " · " : ""}${parts.join(" · ")}`; };
 const KINDS = { quiz: "ข้อสอบ", cards: "Flashcards", tips: "คำแนะนำ" };
 const HOW = { quiz: "CSV: โจทย์,คำตอบ,ลวง1,ลวง2,ลวง3\nหรือ MD: ## โจทย์ แล้วตามด้วย - [x] ข้อถูก และ - [ ] ข้อลวง 3 ข้อ", cards: "CSV: หน้า,หลัง\nหรือบรรทัดละใบ: หน้า :: หลัง", tips: "CSV: หัวข้อ,รายละเอียด,วัดผล\nหรือบรรทัดละข้อ: - หัวข้อ: รายละเอียด" };
 // อ่านข้อความหรือไฟล์ที่ไม่ใช่ชุดจาก Claude แล้วทำตัวอย่างก่อนบันทึก
@@ -473,7 +519,7 @@ function readImport() {
 }
 const sample = d => [...(d.questions || []).map(q => [q.text, q.ans]), ...(d.cards || []).map(c => [c.front, c.back]), ...(d.books || []).map(b => [b.title, b.why]), ...(d.notes || []).map(n => [n.title, n.points.join(" ")])].slice(0, 3).map(([a, b]) => `<li>${esc(a)}<small>${esc(b)}</small></li>`).join("");
 function preview(p) {
-  const ok = p.list.filter(x => !x.err.length), chips = p.own ? `<p class="soft small" style="margin:12px 0 6px">อยู่ด้านไหน</p><div class="chips">${AREA_IDS.map(k => `<button data-a="impArea:${k}" aria-pressed="${local.imp.area === k}" style="margin:0">${AREAS[k].short}</button>`).join("")}</div>` : "";
+  const ok = p.list.filter(x => !x.err.length), chips = p.own ? `<p class="soft small" style="margin:12px 0 6px">อยู่ด้านไหน</p><div class="chips">${S.on.map(k => `<button data-a="impArea:${k}" aria-pressed="${local.imp.area === k}" style="margin:0">${AREAS[k].short}</button>`).join("")}</div>` : "";
   return `<div class="note">${p.list.map(x => `<b>${esc(x.data?.title || p.name)}</b>${x.err.length ? `<p class="down">นำเข้าไม่ได้ ${x.err.length} จุด</p><ul>${x.err.slice(0, 6).map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : `<p>${packLine(x.data)}${x.replaces ? `<br>แทนรุ่นเดิม (รุ่น ${x.replaces})` : ""}${x.warn.length ? `<br>ไม่มีเลขหน้าอ้างอิง ${x.warn.length} รายการ` : ""}</p>${p.own ? `<ul class="list">${sample(x.data)}</ul>` : ""}`}`).join("")}
   ${p.mira ? `<p class="small">รับเฉพาะรายการที่ verified: true ใช้ในหน้าทบทวนเท่านั้น ไม่ออกในข้อสอบที่นับ RR${p.mira.unverified ? `<br><b>ข้าม ${p.mira.unverified} รายการที่ยังไม่ verified</b>` : ""}${p.mira.same ? `<br>ข้าม ${p.mira.same} บทที่มีอยู่แล้วและเหมือนเดิม` : ""}</p>` : ""}${p.mira?.bad.length ? `<p class="down small">ข้าม ${p.mira.bad.length} รายการที่ข้อมูลไม่ครบ</p><ul class="small">${p.mira.bad.slice(0, 5).map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}
   ${p.skip?.length ? `<p class="down small">ข้าม ${p.skip.length} รายการที่อ่านไม่ได้</p><ul class="small">${p.skip.slice(0, 5).map(e => `<li>${esc(e)}</li>`).join("")}</ul>` : ""}${chips}
@@ -493,8 +539,9 @@ function settings() {
   const s = DB.state;
   return `${back("#/library", "ฉัน")}<h1>ตั้งค่า</h1>
   <section class="sec"><h2>สำรองออนไลน์</h2>${!DB.cloudReady ? `<p class="soft">ยังไม่ได้เชื่อมที่เก็บออนไลน์ ข้อมูลอยู่ในเครื่องนี้เครื่องเดียว ทำตามคู่มือตอนอยู่หน้าคอม</p>` : s.session ? `<p>${esc(s.session.email || "ล็อกอินแล้ว")}</p><p class="soft small">${s.sync === "busy" ? "กำลังซิงก์" : s.sync === "off" ? esc(s.error) : s.lastSync ? `ซิงก์ล่าสุด ${new Date(s.lastSync).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })}` : ""}</p><div class="gap">${btn("sync", "ซิงก์ตอนนี้")}${btn("auth:pass", "เปลี่ยนรหัสผ่าน")}</div><button class="link" data-a="logout">ออกจากระบบในเครื่องนี้</button>` : `${s.error ? `<p class="down">${esc(s.error)}</p>` : ""}${btn("askLogin", "ล็อกอิน", "ให้ข้อมูลตรงกันทุกเครื่อง", "go")}`}</section>
+  ${s.session && s.role?.owner ? `<div class="quests" style="margin-top:20px"><a href="#/friends"><span>เพื่อนและเนื้อหา<small>เชิญเพื่อน และเลือกว่าใครเห็นชุดไหน</small></span>${arrow}</a></div>` : ""}
   <section class="sec"><h2>ไฟล์สำรอง</h2><p class="soft small">มีประวัติทั้งหมดและข้อสอบจากชีท เก็บไว้ในที่ส่วนตัว</p><div class="gap">${btn("export", "บันทึกไฟล์สำรอง")}<label class="btn" style="color:var(--ink);font-size:17px">กู้จากไฟล์สำรอง<input type="file" accept=".json,application/json" data-file="backup" hidden></label></div></section>
-  <section class="sec"><h2>กติกา</h2><form data-f="rules"><label>เริ่มนับแรงค์<input type="date" name="start" value="${S.start}" required></label><label>ถ้าไม่ได้สอบทั้งสองรอบในสัปดาห์<select name="miss"><option value="0" ${S.settings.missBoth ? "" : "selected"}>ไม่หัก RR</option><option value="10" ${S.settings.missBoth ? "selected" : ""}>หัก 10 RR</option></select></label><label>เทอมที่กำลังเรียน<select name="term">${Array.from({ length: 8 }, (_, i) => i + 1).map(n => `<option value="${n}" ${n === S.settings.term ? "selected" : ""}>${R.termName(n)}</option>`).join("")}</select></label><p class="soft small">พอเปลี่ยนเทอม วิชาของเทอมก่อนจะกลายเป็นของเก่าไว้ทวน แรงค์ไม่เปลี่ยน</p><button>บันทึกกติกา</button></form></section>
+  <section class="sec"><h2>กติกา</h2><form data-f="rules"><label>เริ่มนับแรงค์<input type="date" name="start" value="${S.start}" required></label><label>ถ้าไม่ได้สอบทั้งสองรอบในสัปดาห์<select name="miss"><option value="0" ${S.settings.missBoth ? "" : "selected"}>ไม่หัก RR</option><option value="10" ${S.settings.missBoth ? "selected" : ""}>หัก 10 RR</option></select></label><label>เทอมที่กำลังเรียน<select name="term">${Array.from({ length: 12 }, (_, i) => i - 3).map(n => `<option value="${n}" ${n === S.settings.term ? "selected" : ""}>${R.termName(n)}</option>`).join("")}</select></label><p class="soft small">พอเปลี่ยนเทอม วิชาของเทอมก่อนจะกลายเป็นของเก่าไว้ทวน แรงค์ไม่เปลี่ยน</p><button>บันทึกกติกา</button></form></section>
   <section class="sec"><h2>ชุดตราแรงค์</h2><p class="soft small">สลับได้ตลอด แรงค์และ RR ไม่เปลี่ยน</p><div class="rk9 two">${[["3d", "ปั้น 3D โลหะ"], ["2d", "ปั้น 3D ลายเส้น"], ["draw", "วาดในเกม"], ["image", "รูปจากโค้ดของคุณ"]].map(([k, t]) => { const on = (S.settings.crest || "3d") === k; return `<button data-a="crest:${k}" aria-pressed="${on}"><span class="trio">${[0, 3, 8].map(i => crest(i, 0, true, k === "draw" ? "" : k)).join("")}</span><b>${t}</b><small>${on ? "✓ ใช้อยู่" : "แตะเพื่อใช้"}</small></button>`; }).join("")}</div></section>
   <section class="sec"><h2>ชื่อแรงค์</h2><p class="soft small">เปลี่ยนได้ตลอด แรงค์และ RR ไม่เปลี่ยน เว้นว่างไว้เพื่อใช้ชื่อเดิม</p><form data-f="names">${TIER_NAMES.map((t, i) => `<label>แรงค์ที่ ${i + 1}<input name="t${i}" maxlength="24" autocomplete="off" placeholder="${t}" value="${TIERS[i] === t ? "" : esc(TIERS[i])}"></label>`).join("")}<button>บันทึกชื่อแรงค์</button></form></section>`;
 }
@@ -505,12 +552,26 @@ const gated = r => DB.cloudReady && (local.auth?.mode === "pass" || (DB.localOnl
 function loginView() {
   const a = local.auth ||= { mode: "login", email: "" }, mail = `<label>อีเมล<input name="email" type="email" autocomplete="username" required value="${esc(a.email)}"></label>`;
   const V = {
-    login: ["ล็อกอินครั้งเดียวต่อเครื่อง แรงค์ การ์ด และชุดทบทวนจะตรงกันทั้งคอมและมือถือ", `<form data-f="login">${mail}<label>รหัสผ่าน<input name="password" type="password" autocomplete="current-password" required></label><button class="go">ล็อกอิน</button></form>`, `<button class="link" data-a="auth:reset">ลืมรหัสผ่าน หรือยังไม่เคยตั้ง</button><button class="link" data-a="skipLogin">เล่นในเครื่องนี้ก่อน ยังไม่ซิงก์</button>`],
+    login: ["ล็อกอินครั้งเดียวต่อเครื่อง แรงค์ การ์ด และชุดทบทวนจะตรงกันทั้งคอมและมือถือ", `${DB.state.google ? `<button class="go" data-a="google">เข้าด้วย Google</button><p class="soft small">เพื่อนใช้ Gmail ที่ได้รับเชิญ</p>` : ""}<form data-f="login">${mail}<label>รหัสผ่าน<input name="password" type="password" autocomplete="current-password" required></label><button ${DB.state.google ? "" : `class="go"`}>ล็อกอิน${DB.state.google ? "ด้วยรหัสผ่าน" : ""}</button></form>`, `<button class="link" data-a="auth:reset">ลืมรหัสผ่าน หรือยังไม่เคยตั้ง</button><button class="link" data-a="skipLogin">เล่นในเครื่องนี้ก่อน ยังไม่ซิงก์</button>`],
     reset: ["ใส่อีเมลของบัญชี จะส่งลิงก์ตั้งรหัสผ่านไปให้", `<form data-f="reset">${mail}<button class="go">ส่งอีเมล</button></form>`, `<button class="link" data-a="auth:link">มีลิงก์ในอีเมลแล้ว</button><button class="link" data-a="auth:login">กลับไปล็อกอิน</button>`],
     link: ["เปิดอีเมล กดค้างที่ลิงก์ (บนคอมคลิกขวา) แล้วคัดลอกมาวางที่นี่ ลิงก์ใช้ได้ครั้งเดียว ถ้าเผลอกดเปิดแล้วหน้าเว็บไม่ขึ้น ให้คัดลอกที่อยู่บนแถบเว็บมาวางแทน", `<form data-f="link"><label>ลิงก์หรือรหัสจากอีเมล<input name="link" autocomplete="one-time-code" required></label><button class="go">ไปต่อ</button></form>`, `<button class="link" data-a="auth:reset">ขออีเมลใหม่</button><button class="link" data-a="auth:login">กลับไปล็อกอิน</button>`],
     pass: ["ตั้งรหัสผ่านใหม่ แล้วใช้รหัสนี้ล็อกอินที่เครื่องอื่นได้เลย", `<form data-f="pass"><input type="email" autocomplete="username" value="${esc(DB.state.session?.email)}" hidden><label>รหัสผ่านใหม่ อย่างน้อย 8 ตัว<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><button class="go">บันทึกรหัสผ่าน</button></form>`, `<button class="link" data-a="auth:">ไว้ทีหลัง</button>`],
   }[a.mode];
   return `<div class="login"><header>ไต่แรงค์ชีวิต</header>${crest(R.rankAt(S.overall).tier, R.rankAt(S.overall).step)}<h1>${a.mode === "pass" ? "ตั้งรหัสผ่าน" : "ล็อกอิน"}</h1><p class="soft">${V[0]}</p>${DB.state.error && a.mode === "login" ? `<p class="down" role="alert">${esc(DB.state.error)}</p>` : ""}${V[1]}<div class="alt">${V[2]}</div>${installTip()}</div>`;
+}
+
+// ---------- เพื่อนและเนื้อหา (เฉพาะเจ้าของ) ----------
+const sees = (F, p, f) => F.except.find(e => e.pack === p.id && e.email === f.email)?.allow ?? (p.year === null || (f.year || 0) >= p.year);
+async function loadFriends() { local.friends = await DB.rpc("friends_view"); if (location.hash === "#/friends") render(); }
+function friends() {
+  if (!DB.state.role?.owner || DB.localOnly()) { location.replace("#/settings"); return ""; }
+  const F = local.friends; if (!F) { loadFriends().catch(e => { local.friends = null; say(e.message); }); return `${back("#/settings", "ตั้งค่า")}<h1>เพื่อนและเนื้อหา</h1><p class="soft">กำลังโหลด</p>`; }
+  const name = f => esc(f.email.split("@")[0]);
+  return `${back("#/settings", "ตั้งค่า")}<h1>เพื่อนและเนื้อหา</h1><p class="soft">เฉพาะ Gmail ในรายชื่อนี้ที่เข้าเกมได้ แต่ละคนไม่เห็นแรงค์และประวัติของกัน</p>
+  <section class="sec"><h2>เพื่อน ${F.friends.length} คน</h2>${F.friends.length ? `<ul class="list">${F.friends.map((f, i) => `<li class="row"><span style="overflow-wrap:anywhere">${esc(f.email)}<small>${f.year ? `เภสัชปี ${f.year}` : "ไม่ได้เรียนเภสัช"} · ${f.joined ? "เข้าเกมแล้ว" : "ยังไม่เคยเข้า"}</small></span><button data-a="friendDel:${i}">เอาออก</button></li>`).join("")}</ul>` : ""}
+  <form data-f="friend"><label>Gmail ของเพื่อน<input name="email" type="email" required autocomplete="off"></label><label>ชั้นปี<select name="year">${[1, 2, 3, 4, 5, 6].map(y => `<option value="${y}" ${y === 3 ? "selected" : ""}>เภสัชปี ${y}</option>`).join("")}<option value="">ไม่ได้เรียนเภสัช</option></select></label><button>เชิญ หรือแก้ชั้นปี</button></form></section>
+  ${F.friends.length && F.packs.length ? `<section class="sec"><h2>ใครเห็นชุดไหน</h2><p class="soft small">เนื้อหาเภสัชเปิดให้คนที่เรียนถึงปีนั้นแล้ว ด้านอื่นเปิดให้ทุกคน แตะชื่อเพื่อใส่ข้อยกเว้น แตะซ้ำเพื่อกลับไปใช้กฎ</p>
+  ${F.packs.map((p, i) => `<div class="pk"><b>${esc(p.title)}</b><span class="soft small">${p.year === null ? "ทุกคน" : `เภสัชปี ${p.year} ขึ้นไป`}</span><div class="chips">${F.friends.map((f, j) => { const v = sees(F, p, f), x = F.except.some(e => e.pack === p.id && e.email === f.email); return `<button data-a="exc:${i}:${j}" aria-pressed="${v}">${name(f)} ${v ? "เห็น" : "ไม่เห็น"}${x ? " (ยกเว้น)" : ""}</button>`; }).join("")}</div></div>`).join("")}</section>` : ""}`;
 }
 
 // ---------- วาดหน้า ----------
@@ -520,14 +581,14 @@ function ranks(arg) {
   return `${back("#/progress", "จัดอันดับ")}<h1>ตราแรงค์ 9 ขั้น</h1><div class="rkbig">${crest(i, i < now ? 3 : i === now ? R.rankAt(S.overall).step : 0)}<h2 class="rk">${TIERS[i]}</h2><p class="soft small">${i === now ? `ตอนนี้อยู่ ${R.rankName(S.overall)}` : i < now ? "ผ่านมาแล้ว" : `อีก ${Math.ceil(i * 300 - S.overall)} RR จากแรงค์รวมตอนนี้`}</p></div>
   <div class="rk9">${TIERS.map((t, k) => `<a href="#/ranks/${k}" ${k === i ? `aria-current="true"` : ""}>${gem(k)}<b class="rk">${t}</b><small>${k === now ? "อยู่ตรงนี้" : k < now ? "✓ ผ่านแล้ว" : ""}</small></a>`).join("")}</div>`;
 }
-const ROUTES = { "": home, pharm, deck: weekCards, review, note, exam, gate, plan, exams, play, cards, area, progress, act, coach, ranks, versions, rivals, library, settings };
+const ROUTES = { "": home, pharm, deck: weekCards, review, note, exam, gate, plan, exams, play, cards, area, progress, act, coach, ranks, versions, rivals, library, settings, prime, crit, friends, own };
 const TABS = [["", "หน้าแรก", "M4 11l8-7 8 7v9h-5v-6H9v6H4z"], ["pharm", "เควสต์", "M5 4h11l3 3v13H5zM9 10h6M9 14h6"], ["progress", "จัดอันดับ", "M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6zM9 12l2 2 4-4"], ["library", "ฉัน", "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6"]];
-const PARENT = { deck: "pharm", review: "pharm", note: "pharm", exam: "pharm", gate: "pharm", plan: "pharm", exams: "pharm", area: "pharm", coach: "progress", act: "progress", ranks: "progress", versions: "progress", rivals: "progress", settings: "library" };
+const PARENT = { deck: "pharm", review: "pharm", note: "pharm", exam: "pharm", gate: "pharm", plan: "pharm", exams: "pharm", area: "pharm", coach: "progress", act: "progress", ranks: "progress", versions: "progress", rivals: "progress", settings: "library", prime: "progress", crit: "pharm", friends: "library", own: "progress" };
 let lastRoute = null;
 function render() {
   const [r = "", arg] = location.hash.replace(/^#\/?/, "").split("/"), f = ROUTES[r] || home, full = r === "play" || r === "cards";
-  if (r !== "progress") local.credits = null; if (r !== "plan") { local.draft = null; local.week = null; }
-  W = R.focusWeek(R.weekState(S), lib, S); app.className = full ? "full" : ""; const gate = gated(r); app.innerHTML = gate ? loginView() : f(arg);
+  if (r !== "progress") local.credits = null; if (r !== "prime" && r !== "own") local.areas = null; if (r !== "friends") local.friends = null; if (r !== "plan") { local.draft = null; local.week = null; }
+  W = R.focusWeek(R.weekState(S), lib, S); app.className = full ? "full" : ""; const gate = gated(r); if (gate) DB.checkGoogle(); app.innerHTML = gate ? loginView() : f(arg);
   $("#nav").innerHTML = full || gate ? "" : `<nav aria-label="เมนูหลัก"><div>${TABS.map(([h, t, d]) => `<a href="#/${h}" ${(PARENT[r] ?? r) === h ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${t}</a>`).join("")}</div></nav>`;
   if (lastRoute !== location.hash) { if (!(r === "ranks" && lastRoute?.startsWith("#/ranks"))) scrollTo(0, 0); lastRoute = location.hash; }
 }
@@ -542,6 +603,9 @@ const homeArg = L => L.topic ? "topic:" + esc(L.topic) : L.area || "";
 const home4 = (a, ...id) => a === "topic" ? topicHref("review", id.join(":")) : a && a !== "pharm" ? "#/area/" + a : "#/pharm";
 const ACT = {
   auth: m => { local.auth = m ? { mode: m, email: $("[data-f] [name=email]")?.value || local.auth?.email || "" } : null; render(); $(".login input:not([hidden])")?.focus(); },
+  google: async () => { say("กำลังไปที่ Google"); location.assign(await DB.googleUrl()); },
+  exc: async (i, j) => { const F = local.friends, p = F.packs[i], f = F.friends[j], cur = F.except.find(e => e.pack === p.id && e.email === f.email); await DB.rpc("pack_except", { p_pack: p.id, p_email: f.email, p_allow: cur ? null : !sees(F, p, f) }); await loadFriends(); },
+  friendDel: async i => { const f = local.friends.friends[i]; if (!confirm(`เอา ${f.email} ออกใช่ไหม เพื่อนจะไม่เห็นเนื้อหาของคุณอีก แรงค์ของเพื่อนยังอยู่`)) return; await DB.rpc("friend_remove", { p_email: f.email }); await loadFriends(); say("เอาออกแล้ว"); },
   skipLogin: async () => { await DB.skipLogin(); local.auth = null; render(); }, askLogin: async () => { await DB.skipLogin(false); local.auth = null; render(); },
   rivals: async v => { await log("setting", { k: "rivals", v }); render(); },
   effort: k => { local.effort = +k; render(); },
@@ -565,8 +629,13 @@ const ACT = {
   book: async id => { await log("book", { bid: id, status: ((S.books[id] || 0) + 1) % 4 }); render(); },
   copyMonth: m => copy(R.summaryForAI(S, lib, m)),
   copyFlags: () => copy("ช่วยตรวจข้อสอบเหล่านี้กับชีท แล้วแก้เป็นไฟล์รุ่นใหม่ให้หน่อย\n\n" + Object.keys(S.flags).map(f => { const x = lib.byId[f]; return x ? `${f}\nโจทย์: ${x.text}\nเฉลย: ${x.ans}\nอ้างอิง: ${x.src}` : f; }).join("\n\n")),
-  cr: (k, d) => { local.credits[k] = Math.max(1, Math.min(6, local.credits[k] + +d)); render(); }, preset: n => { local.credits = { ...CREDIT_PRESETS[n] }; render(); },
-  saveCredits: async () => { if (!R.creditsOk(local.credits)) return; await log("credits", { credits: local.credits }); local.credits = null; render(); say("ปรับหน่วยกิตแล้ว"); },
+  cr: (k, d) => { local.credits[k] = Math.max(1, Math.min(R.creditMax(S.on.length), local.credits[k] + +d)); render(); }, preset: n => { local.credits = { ...CREDIT_PRESETS[n] }; render(); },
+  saveCredits: async () => { if (!R.creditsOk(local.credits, S.on)) return; await log("credits", { credits: local.credits }); local.credits = null; render(); say("ปรับหน่วยกิตแล้ว"); },
+  spread: () => { local.credits = R.spread(S.on); render(); },
+  areaOn: k => { const on = local.areas || S.on; local.areas = S.all.filter(x => x === k ? !on.includes(x) : on.includes(x)); render(); },
+  saveAreas: async () => { const on = local.areas || S.on, first = isNew(); await DB.add("areas", { on, credits: on.length === S.on.length && !first ? S.credits : R.spread(on) }); local.areas = null; if (first && DB.state.role?.year && DB.state.role.year !== 3) await DB.add("setting", { k: "term", v: R.CFG.curTerm + (DB.state.role.year - 3) * 2 }); refresh(); if (first) go("#/"); else render(); say("บันทึกด้านที่พัฒนาแล้ว"); },
+  scoreDel: async (...id) => { if (!confirm("ลบผลสอบนี้ใช่ไหม แรงค์อาจลดลง")) return; await log("scoreDel", { sid: id.join(":") }); render(); say("ลบแล้ว"); },
+  critReset: async k => { await log("crit", { area: k, ...(CRIT[k] || { years: 2, tests: [] }) }); render(); say("ใช้เกณฑ์เริ่มต้นแล้ว"); },
   importPack: async () => { const p = local.pack; const ok = p?.list.filter(x => !x.err.length); if (!ok?.length) return; for (const x of ok) await DB.addPack(x.data); local.pack = null; Object.assign(local.imp, { text: "", topic: "", name: "", at: 0 }); refresh(); render(); say("นำเข้าแล้ว"); },
   cancelPack: () => { local.pack = null; local.imp.at = 0; render(); },
   undoPack: async () => { const p = lib.packs.slice().sort((a, b) => b.t - a.t)[0]; if (!p || !confirm(`ถอน “${p.data.title || p.id}” ใช่ไหม ประวัติการสอบยังอยู่ แต่จะนำรุ่นนี้กลับมาอีกไม่ได้`)) return; await log("packOff", { pid: p.id, rev: p.rev }); render(); say("ถอนแล้ว"); },
@@ -578,6 +647,21 @@ const FORM = {
   exam: async f => { await log("exam", { eid: crypto.randomUUID(), subject: f.subject.trim(), day: f.day }); render(); say("เพิ่มวันสอบแล้ว"); },
   check: async (f, k) => { await log("check", { area: k, n: S.checks[k].length + 1, note: f.note.trim(), day: W.day }); render(); },
   measure: async (f, k) => { await log("measure", { area: k, label: f.label, value: +f.value, day: W.day }); render(); say("บันทึกแล้ว"); },
+  friend: async f => { await DB.rpc("friend_save", { p_email: f.email, p_year: +f.year || null }); await loadFriends(); say("บันทึกแล้ว ให้เพื่อนเข้าเกมด้วย Google"); },
+  own: async (f, k) => {
+    const id = k || "x-" + crypto.randomUUID().slice(0, 8), n = k ? S.checks[k].length : 0, goals = [...(k ? LADDER[k].slice(0, n).map(g => g[0]) : []), ...f.goals.split(/\n+/).map(g => g.trim()).filter(Boolean)], name = f.name.trim();
+    if (goals.length < 3) throw new Error("ใส่เป้าอย่างน้อย 3 ข้อ"); if (goals.length > 27) throw new Error(`ใส่ได้ไม่เกิน 27 ข้อ ตอนนี้มี ${goals.length} ข้อ`);
+    if (S.all.some(x => x !== id && AREAS[x].name === name)) throw new Error("มีด้านชื่อนี้แล้ว");
+    const on = local.areas || S.on; if (!k && on.length >= 10) throw new Error("เลือกได้ไม่เกิน 10 ด้าน ปิดบางด้านก่อน");
+    await DB.add("area", { k: id, name, goals }); refresh();
+    if (k) { go("#/area/" + k); return say("บันทึกแล้ว"); }
+    local.areas = [...on, id]; if (!isNew()) await ACT.saveAreas(); go("#/prime"); say(`เพิ่ม ${AREAS[id].name} แล้ว`);
+  },
+  score: async (f, k) => { if (f.day > W.day) throw new Error("วันที่สอบต้องไม่ใช่วันในอนาคต"); await log("score", { area: k, test: f.test, value: +f.value, day: f.day }); render(); say(R.expires(S, { area: k, day: f.day }) > W.day ? "เพิ่มผลสอบแล้ว" : "เพิ่มแล้ว แต่ผลนี้หมดอายุไปแล้ว"); },
+  crit: async (f, k) => {
+    const tests = []; for (let i = 0; `n${i}` in f; i++) { const name = f["n" + i].trim(), need = TIER_NAMES.slice(1).map((_, j) => f[`v${i}_${j}`] === "" ? null : +f[`v${i}_${j}`]); if (name) { if (tests.some(t => t.name === name)) throw new Error(`มี ${name} ซ้ำกัน`); if (need.every(v => v === null)) throw new Error(`ใส่ค่าของ ${name} อย่างน้อย 1 แรงค์`); tests.push({ name, need, ...(f["l" + i] ? { low: true } : {}) }); } }
+    await log("crit", { area: k, years: +f.years, tests }); go("#/area/" + k); say("บันทึกเกณฑ์แล้ว");
+  },
   coach: async (f, m) => { await log("coach", { month: m, text: f.text.trim() }); render(); say("เก็บไว้แล้ว"); },
   rules: async f => {
     if (f.start !== S.start) {   // เลื่อนวันเริ่มนับแล้วรอบก่อนหน้านั้นจะไม่นับ จึงเตือนก่อนถ้าแรงค์จะลด
@@ -621,7 +705,7 @@ function hover(e) {
 }
 addEventListener("hashchange", () => { if (!S) return; if (local.cards && !location.hash.startsWith("#/cards")) { saveCards().then(() => { local.cards = null; }); } if (!location.hash.startsWith("#/play")) local.result = null; render(); });
 // ซิงก์เสร็จ: วาดใหม่เฉพาะตอนที่ไม่ได้พิมพ์หรือทำข้อสอบอยู่
-const quiet = () => { if (!S) return; refresh(); if (DB.state.fresh.length) { const n = DB.state.fresh.splice(0); say(n.length > 1 ? `มีเนื้อหาใหม่ ${n.length} ชุด` : `มีเนื้อหาใหม่: ${n[0].data.title || n[0].id}`); } const r = location.hash; if (!/^#\/(play|cards|progress|plan)/.test(r) && !local.pack && !document.activeElement?.matches("input,textarea,select")) render(); };
+const quiet = () => { if (!S) return; refresh(); if (DB.state.fresh.length) { const n = DB.state.fresh.splice(0); say(n.length > 1 ? `มีเนื้อหาใหม่ ${n.length} ชุด` : `มีเนื้อหาใหม่: ${n[0].data.title || n[0].id}`); } const r = location.hash; if (!/^#\/(play|cards|progress|plan|prime|crit|own)/.test(r) && !local.pack && !document.activeElement?.matches("input,textarea,select")) render(); };
 DB.subscribe(quiet);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { quiet(); DB.sync(); } });
 addEventListener("online", () => DB.sync());
@@ -633,11 +717,17 @@ try {
   if (!DB.state.packs.length && globalThis.LIFE_RANK_STARTER) for (const d of globalThis.LIFE_RANK_STARTER) await DB.addPack(d);
   if (!DB.state.events.length && globalThis.LIFE_RANK_DEMO) await DB.restore({ format: "life-rank-backup", events: globalThis.LIFE_RANK_DEMO(globalThis.LIFE_RANK_STARTER), packs: [] });
   // เปิดลิงก์จากอีเมลแล้วเด้งกลับมาที่เกม: เก็บค่าแล้วลบออกจากแถบที่อยู่ทันที
-  const back = /[#&](access_token|error_code)=/.test(location.hash) ? location.hash : ""; let linkErr = "";
+  const g = new URLSearchParams(location.search), back = !g.get("error") && /[#&](access_token|error_code)=/.test(location.hash) ? location.hash : ""; let linkErr = "";
   if (back) {
     history.replaceState(null, "", location.pathname);
     if (/error_code=/.test(back)) { local.auth = { mode: "reset", email: "" }; linkErr = "ลิงก์หมดอายุหรือใช้ไปแล้ว ขออีเมลใหม่อีกครั้ง"; }
     else try { await DB.useLink(back); local.auth = { mode: "pass" }; } catch (e) { linkErr = e.message; }
+  }
+  // กลับมาจาก Google
+  if (g.get("code") || g.get("error")) {
+    history.replaceState(null, "", location.pathname);
+    if (g.get("code")) try { await DB.finishGoogle(g.get("code")); } catch (e) { linkErr = e.message; }
+    else DB.state.error = linkErr = g.get("error") === "access_denied" ? "ยกเลิกการเข้าด้วย Google แล้ว" : "เข้าไม่ได้ Gmail นี้อาจยังไม่ได้รับเชิญ ให้เจ้าของเกมเพิ่มอีเมลก่อน";
   }
   refresh(); render(); if (linkErr) say(linkErr); DB.sync(); }
 catch (e) { console.error(e); app.innerHTML = `<h1>เปิดที่เก็บข้อมูลในเครื่องไม่ได้</h1><p>ถ้าใช้โหมดส่วนตัว ให้เปิดในหน้าต่างปกติแล้วลองใหม่</p>`; }

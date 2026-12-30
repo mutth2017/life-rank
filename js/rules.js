@@ -1,7 +1,7 @@
 // กติกาทั้งหมดของเกม ไม่แตะหน้าจอและไม่แตะที่เก็บข้อมูล จึงทดสอบด้วย node ได้
 // หลักการ: เก็บเฉพาะ "เหตุการณ์" ที่เกิดขึ้นจริง แล้วคำนวณแรงค์ใหม่ทุกครั้งด้วย derive()
 // [ผู้เล่น] = ผู้เล่น กำหนดเอง ห้ามเปลี่ยนโดยไม่ถาม, [C] = Claude เสนอ ปรับได้
-import { AREAS, AREA_IDS, CREDIT_SUM, LADDER, TIERS } from "./areas.js";
+import { addArea, AREAS, AREA_IDS, CREDIT_SUM, CRIT, LADDER, TIERS } from "./areas.js";
 
 export const CFG = {
   sizes: { free: 20, sun: 20, warm: 10, gate: 20 },   // [ผู้เล่น] free (ทำล่วงหน้า จ.-ส.) กับ sun เป็นรอบเดียวกันทุกอย่าง นับสัปดาห์ละ 1 รอบ
@@ -83,6 +83,26 @@ export const ROMAN = ["I", "II", "III"];
 export const rankName = pos => { const r = rankAt(pos); return `${TIERS[r.tier]} ${ROMAN[r.step - 1]}`; };
 export const checkPos = n => Math.min(2699, n * 100);   // ผ่าน 1 เป้า = 1 ขั้น
 
+// ---------- ผลสอบจริง [ผู้เล่น] เข้าแรงค์ได้เมื่อมีผลที่ถึงเกณฑ์และยังไม่หมดอายุ ----------
+export const addYears = (day, n) => { const [y, m, d] = day.split("-").map(Number); return dayOf(+new Date(y + n, m - 1, d, 12)); };
+export const critOf = (S, area) => S.crit[area] || { years: 2, tests: [] };
+export const expires = (S, x) => addYears(x.day, critOf(S, x.area).years);
+const meets = (t, v, tier) => t.need[tier - 1] != null && (t.low ? v <= t.need[tier - 1] : v >= t.need[tier - 1]);
+export const needAt = (S, area, tier) => critOf(S, area).tests.filter(t => t.need[tier - 1] != null);
+export const scoreOk = (S, area, tier, day) => !needAt(S, area, tier).length || S.scores.some(x => x.area === area && x.day <= day && expires(S, x) > day && critOf(S, area).tests.some(t => t.name === x.test && meets(t, x.value, tier)));
+// แรงค์ใหญ่สูงสุดที่ผลสอบตอนนี้รองรับ หมดอายุแล้วแรงค์ลดลงมา แต่เป้าที่ผ่านแล้วไม่หาย มีผลใหม่ก็กลับขึ้นทันที
+export const scoreCap = (S, area, day) => { let t = 0; while (t < 8 && scoreOk(S, area, t + 1, day)) t++; return t; };
+
+// ---------- ด้านที่พัฒนา [ผู้เล่น] แต่ละคนเลือกเอง เภสัชมีทุกคน หน่วยกิตรวม 18 เสมอ ----------
+export const allDefault = on => on.length === AREA_IDS.length && AREA_IDS.every(k => on.includes(k));
+export const creditMax = n => n >= 4 ? 6 : CREDIT_SUM - (n - 1);
+export function spread(on) {                              // ครบทุกด้านใช้ค่าเริ่มต้น เลือกบางด้านแบ่งใกล้เคียงกันโดยเภสัชมากกว่าเล็กน้อย
+  const max = creditMax(on.length), out = Object.fromEntries(AREA_IDS.map(k => [k, 0])), w = k => allDefault(on) ? AREAS[k].credit : k === "pharm" ? 5 : 4;
+  on.forEach(k => { out[k] = 1; });
+  for (let i = on.length; i < CREDIT_SUM; i++) out[on.filter(k => out[k] < max).sort((a, b) => w(b) / (out[b] + .5) - w(a) / (out[a] + .5))[0]]++;
+  return out;
+}
+
 // ---------- คำนวณสถานะทั้งหมดจากเหตุการณ์ ----------
 export function derive(events, now = Date.now(), rules = RULES) {
   const list = events.slice().sort((a, b) => a.t - b.t || (a.id < b.id ? -1 : 1));
@@ -91,6 +111,7 @@ export function derive(events, now = Date.now(), rules = RULES) {
   const S = {
     start: CFG.seasonStart, settings: { missBoth: 0, term: CFG.curTerm },
     credits: Object.fromEntries(AREA_IDS.map(k => [k, AREAS[k].credit])),
+    on: AREA_IDS, all: [...AREA_IDS], picked: false, crit: { ...CRIT }, scores: [],
     pharm: { tier: 0, rr: 0, stash: 0, shield: true }, checks: Object.fromEntries(AREA_IDS.map(k => [k, []])),
     pos: Object.fromEntries(AREA_IDS.map(k => [k, 0])), seg: Object.fromEntries(AREA_IDS.map(k => [k, []])),
     overall: 0, hist: [], rounds: [], qs: {}, topics: {}, cards: {}, cardDays: {}, exams: {}, pauses: {}, plans: {},
@@ -102,16 +123,18 @@ export function derive(events, now = Date.now(), rules = RULES) {
   const seq = ev.slice();
   for (let w = dow(S.start) === 0 ? S.start : addDays(weekOf(S.start), 7); at(addDays(w, 6), CFG.sunHour) < now; w = addDays(w, 7))
     if (!played.has(w)) seq.push({ t: at(addDays(w, 6), CFG.sunHour), id: "miss-" + w, type: "miss", week: w });
+  // วันที่ผลสอบหมดอายุ แรงค์อาจเปลี่ยนเองโดยไม่มีใครกดอะไร
+  for (const e of ev) if (e.type === "score") for (const n of [1, 2]) { const t = at(addYears(e.day, n), 0); if (t > e.t && t <= now) seq.push({ t, id: `exp-${e.id}-${n}`, type: "expire", area: e.area }); }
   seq.sort((a, b) => a.t - b.t || (a.id < b.id ? -1 : 1));
 
   const peak = Object.fromEntries(AREA_IDS.map(k => [k, 0]));
   const settle = (e, area) => {
     if (area === "pharm") S.pos.pharm = S.pharm.tier * 300 + Math.min(299, S.pharm.rr);
-    else S.pos[area] = checkPos(S.checks[area].length);
+    else S.pos[area] = Math.min(checkPos(S.checks[area].length), scoreCap(S, area, dayOf(e.t)) * 300 + 200);
     if (S.pos[area] > peak[area]) { S.seg[area].push([peak[area], S.pos[area], S.credits[area]]); peak[area] = S.pos[area]; }
     // RR แต่ละแต้มจำหน่วยกิตของวันที่ได้มา ปรับหน่วยกิตแล้วแรงค์รวมจึงไม่ตกและไม่กระโดด
     let sum = 0;
-    for (const k of AREA_IDS) for (const [a, b, w] of S.seg[k]) sum += Math.max(0, Math.min(b, S.pos[k]) - a) * w;
+    for (const k of S.on) for (const [a, b, w] of S.seg[k]) sum += Math.max(0, Math.min(b, S.pos[k]) - a) * w;
     S.overall = Math.min(2699, sum / CREDIT_SUM);
     S.hist.push({ t: e.t, overall: S.overall, pos: { ...S.pos }, why: e.type, area });
   };
@@ -120,6 +143,17 @@ export function derive(events, now = Date.now(), rules = RULES) {
     switch (e.type) {
       case "setting": S.settings[e.k] = e.v; break;
       case "credits": S.credits = { ...e.credits }; break;
+      case "areas":                                      // เปลี่ยนด้านแล้วคิดแรงค์รวมใหม่จากด้านที่เหลือ ด้านที่ปิดจึงไม่ถ่วง เปิดกลับมาแรงค์เดิมยังอยู่
+        S.picked = true; S.on = S.all.filter(k => k === "pharm" || e.on.includes(k)); S.credits = { ...e.credits };
+        for (const k of S.on) S.seg[k] = peak[k] ? [[0, peak[k], S.credits[k]]] : [];
+        settle(e, "pharm"); break;
+      case "area":                                       // ด้านที่ผู้เล่นเพิ่มเอง ส่งซ้ำด้วยรหัสเดิม = แก้ชื่อหรือเป้า
+        if (!S.all.includes(e.k)) { S.all.push(e.k); S.checks[e.k] = []; S.seg[e.k] = []; S.pos[e.k] = 0; S.credits[e.k] = 0; peak[e.k] = 0; }
+        addArea(e.k, e.name, e.goals, S.all.indexOf(e.k) - AREA_IDS.length); break;
+      case "crit": S.crit[e.area] = { years: e.years, tests: e.tests }; settle(e, e.area); break;
+      case "score": S.scores.push({ id: e.id, area: e.area, test: e.test, value: e.value, day: e.day }); settle(e, e.area); break;
+      case "scoreDel": { const x = S.scores.find(x => x.id === e.sid); S.scores = S.scores.filter(y => y !== x); if (x) settle(e, x.area); break; }
+      case "expire": settle(e, e.area); break;
       case "pause": S.pauses[e.week] = !e.off; break;
       case "exam": S.exams[e.eid] = { id: e.eid, subject: e.subject, day: e.day }; break;
       case "examDel": delete S.exams[e.eid]; break;
@@ -179,8 +213,8 @@ export function derive(events, now = Date.now(), rules = RULES) {
   }
   return S;
 }
-// ปี/เทอมจากเลขเทอม: 1 = ปี 3 เทอม 1, 2 = ปี 3 เทอม 2, 3 = ปี 4 เทอม 1
-export const termName = n => `ปี ${3 + Math.floor((n - 1) / 2)} เทอม ${(n - 1) % 2 + 1}`;
+// ปี/เทอมจากเลขเทอม: 0 = ปี 2 เทอม 2, 1 = ปี 3 เทอม 1, 2 = ปี 3 เทอม 2, 3 = ปี 4 เทอม 1
+export const termName = n => `ปี ${3 + Math.floor((n - 1) / 2)} เทอม ${n % 2 ? 1 : 2}`;
 export const topicRusty = T => !!T && T.runs.length >= 2 && T.runs.slice(-2).every(r => r[2] / r[1] < 0.6);
 
 // ---------- สัปดาห์นี้ทำอะไรได้ ----------
@@ -426,7 +460,7 @@ export function insights(S, lib, month) {                // month = YYYY-MM
   const topics = Object.values(T).filter(t => t.n >= 4).sort((a, b) => a.ok / a.n - b.ok / b.n);
   const H = S.hist.filter(h => dayOf(h.t).startsWith(month)), before = S.hist.filter(h => dayOf(h.t) < month + "-01").at(-1);
   const gain = H.length ? H.at(-1).overall - (before?.overall || 0) : 0;
-  const areaGain = Object.fromEntries(AREA_IDS.map(k => [k, H.length ? H.at(-1).pos[k] - (before?.pos[k] || 0) : 0]));
+  const areaGain = Object.fromEntries(S.on.map(k => [k, H.length ? (H.at(-1).pos[k] || 0) - (before?.pos[k] || 0) : 0]));
   const out = [], pct = x => Math.round(x * 100) + "%";
   if (R.length < 6) out.push(`มีข้อมูล ${R.length} รอบ ยังน้อยเกินไปที่จะสรุปสาเหตุ (ควรมี 6 รอบขึ้นไป)`);
   else {
@@ -446,14 +480,14 @@ export function summaryForAI(S, lib, month) {
 ถ้าข้อมูลน้อยหรือน่าจะเป็นดวง ให้บอกตรงๆ ห้ามแต่งข้อมูลเพิ่ม
 
 แรงค์รวม: ${rankName(S.overall)} (เดือนนี้ ${x.gain >= 0 ? "+" : ""}${x.gain.toFixed(1)} RR รวม)
-รายด้าน (หน่วยกิต): ${AREA_IDS.map(k => `${AREAS[k].name} ${rankName(S.pos[k])} (${S.credits[k]}) ${x.areaGain[k] >= 0 ? "+" : ""}${x.areaGain[k]}`).join(", ")}
+รายด้าน (หน่วยกิต): ${S.on.map(k => `${AREAS[k].name} ${rankName(S.pos[k])} (${S.credits[k]}) ${x.areaGain[k] >= 0 ? "+" : ""}${x.areaGain[k]}`).join(", ")}
 เภสัช: สอบ ${x.rounds} รอบ RR รวม ${x.rr}
 เรื่องใหม่ถูก ${pc(x.neu)} / ของเก่าถูก ${pc(x.old)}
 รายรอบ: ${S.rounds.filter(r => r.day.startsWith(month)).map(r => `${r.day} ${r.kind} ${r.right}/${r.n}${r.kind === "warm" ? " (ซ้อม)" : r.gate ? (r.gate.pass ? " ผ่านด่าน" : " ไม่ผ่านด่าน") : ` ${r.rr >= 0 ? "+" : ""}${r.rr}`}`).join("; ") || "ไม่มี"}
 รายหัวข้อ: ${x.topics.map(t => `${lib.topics[t.id]?.name || t.id} ${t.ok}/${t.n}`).join("; ") || "ข้อมูลน้อย"}
 ฝึกด้านอื่น: ${S.drills.filter(d => d.day.startsWith(month)).map(d => `${AREAS[d.area].short} ${d.right}/${d.n}${d.vocab ? " (สุ่มทดสอบคำ)" : ""}`).join("; ") || "ไม่มี"}
 ทวนการ์ด ${cards.length} วัน รวม ${cards.reduce((a, c) => a + c[1], 0)} ใบ
-เป้าที่ผ่านเดือนนี้: ${AREA_IDS.flatMap(k => S.checks[k].filter(c => c.day.startsWith(month)).map(c => `${AREAS[k].short}: ${LADDER[k]?.[c.n - 1]?.[0] || "ขั้น " + c.n}${c.note ? ` (${c.note})` : ""}`)).join("; ") || "ไม่มี"}
+เป้าที่ผ่านเดือนนี้: ${S.on.flatMap(k => S.checks[k].filter(c => c.day.startsWith(month)).map(c => `${AREAS[k].short}: ${LADDER[k]?.[c.n - 1]?.[0] || "ขั้น " + c.n}${c.note ? ` (${c.note})` : ""}`)).join("; ") || "ไม่มี"}
 คำแนะนำเดือนก่อน: ${S.coach[prevMonth(month)] || "ไม่มี"}`;
 }
 export const prevMonth = m => { const [y, k] = m.split("-").map(Number); return k === 1 ? `${y - 1}-12` : `${y}-${p2(k - 1)}`; };
@@ -461,7 +495,7 @@ export const prevMonth = m => { const [y, k] = m.split("-").map(Number); return 
 // ---------- แผนรายสัปดาห์ (แอปจัดจากกติกา ไม่ได้เรียก AI) ----------
 export function suggestWeek(S, lib, day) {
   const p = planOf(S, lib, day).list.map(x => x.subject), a = p[0] || "เภสัช", b = p[1] || a, c = p[2] || b;
-  const goal = AREA_IDS.filter(k => k !== "pharm" && LADDER[k][S.checks[k].length]).map(k => ({ k, g: 100 * S.credits[k] - S.checks[k].length * 20 })).sort((x, y) => y.g - x.g);
+  const goal = S.on.filter(k => k !== "pharm" && LADDER[k][S.checks[k].length]).map(k => ({ k, g: 100 * S.credits[k] - S.checks[k].length * 20 })).sort((x, y) => y.g - x.g);
   const other = i => { const x = goal[i % goal.length]; return x ? [`${AREAS[x.k].short}: ${LADDER[x.k][S.checks[x.k].length][0]}`, x.k] : ["พัก", ""]; };
   const B = (dow, at, min, text, area = "pharm") => ({ id: `s${dow}${at}`, dow, at, min, text, area, lock: false });
   const quest = d => B(d, "20:00", d < CFG.cardSets ? 10 : 5, d < CFG.cardSets ? `การ์ดชุดที่ ${d + 1} จาก ${CFG.cardSets}` : "ทวนการ์ดสัปดาห์นี้");
@@ -476,7 +510,7 @@ export function weakness(S, lib, day) {
   const out = [], open = key => !S.hidden[key] || diffDays(S.hidden[key], day) >= 28;   // ถ้ายังอ่อนอยู่หลัง 4 สัปดาห์ จะกลับมาเตือน
   Object.entries(S.topics).filter(([, t]) => t.n >= 4 && t.ok / t.n < 0.6).sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n).slice(0, 3)
     .forEach(([id, t]) => out.push({ key: "t-" + id, area: "pharm", score: 60 + (1 - t.ok / t.n) * 40, title: lib.topics[id]?.name || id, why: `ถูก ${t.ok} จาก ${t.n} ข้อ`, tag: "แบบฝึก", todo: "ทวนการ์ดที่เริ่มลืม แล้วดูผลรอบหน้า", go: "pharm" }));
-  for (const k of AREA_IDS) if (k !== "pharm") {
+  for (const k of S.on) if (k !== "pharm") {
     const n = S.checks[k].length, last = S.checks[k].at(-1)?.day || S.start, idle = Math.max(0, diffDays(last, day)), next = LADDER[k][n]; if (!next) continue;
     const book = lib.books.find(b => b.area === k && S.books[b.id] !== 3), why = !n ? "ยังไม่ได้วัดจุดเริ่มต้น" : idle >= 28 ? `ไม่มีเป้าใหม่มา ${idle} วัน` : `อยู่ที่ ${rankName(S.pos[k])}`;
     out.push({ key: `a-${k}-${n}`, area: k, score: S.credits[k] * 8 + Math.min(idle, 60) / 2 + (n ? 0 : 15) - n * 2, title: `${AREAS[k].name}: ${next[0]}`, why, tag: book ? "หนังสือ" : "เป้าถัดไป", todo: book ? `${book.title}${book.chapters ? " · " + book.chapters : ""}` : next[1], go: "area/" + k });
@@ -490,14 +524,14 @@ export function actSummary(S, act) {
   const a = S.hist.filter(h => dayOf(h.t) < from).at(-1) || zero, b = S.hist.filter(h => dayOf(h.t) <= to).at(-1) || zero;
   const R = S.rounds.filter(r => r.day >= from && r.day <= to && r.kind !== "warm");
   return { act, from, to, a, b, gain: b.overall - a.overall, rounds: R.length, best: R.filter(r => r.kind === "sun").sort((x, y) => y.right - x.right)[0] || null,
-    old: accuracy(R, "old"), checks: AREA_IDS.flatMap(k => S.checks[k].map((c, i) => ({ ...c, area: k, i }))).filter(c => c.day >= from && c.day <= to) };
+    old: accuracy(R, "old"), checks: S.on.flatMap(k => S.checks[k].map((c, i) => ({ ...c, area: k, i }))).filter(c => c.day >= from && c.day <= to) };
 }
 // 6 อย่างแรกที่ใช้วัดว่าวันแรกอยู่ตรงไหน
-export const placement = S => AREA_IDS.map(k => ({ area: k, done: k === "pharm" ? S.rounds.length > 0 : S.checks[k].length > 0 }));
+export const placement = S => S.on.map(k => ({ area: k, done: k === "pharm" ? S.rounds.length > 0 : S.checks[k].length > 0 }));
 
 // ---------- ปรับหน่วยกิต [ผู้เล่น] ปรับได้ทุกเมื่อ รวม 18 มีผลกับ RR ที่ได้หลังจากนั้น ----------
 export const actOf = (S, day) => Math.max(0, Math.floor(diffDays(S.start, day) / CFG.actDays));
-export const creditsOk = c => AREA_IDS.every(k => Number.isInteger(c[k]) && c[k] >= 1 && c[k] <= 6) && AREA_IDS.reduce((a, k) => a + c[k], 0) === CREDIT_SUM;
+export const creditsOk = (c, on) => on.every(k => Number.isInteger(c[k]) && c[k] >= 1 && c[k] <= creditMax(on.length)) && Object.keys(c).every(k => on.includes(k) || !c[k]) && on.reduce((a, k) => a + c[k], 0) === CREDIT_SUM;
 
 // ---------- ตรวจไฟล์นำเข้า ----------
 // ไฟล์รวมหลายชุด { format: "life-rank-bundle", packs: [...] } ตรวจทีละชุดโดยรู้จักชุดก่อนหน้าในไฟล์เดียวกัน
