@@ -110,9 +110,5 @@ revoke all on function public.my_role(), public.friends_view(), public.friend_sa
 grant execute on function public.my_role(), public.friends_view(), public.friend_save(text, int), public.friend_remove(text), public.pack_except(text, text, boolean) to authenticated;
 
 -- ---------- ปิดช่องเดิมที่ไม่มีผลตอนมีบัญชีเดียว ----------
-drop policy if exists "read all profiles" on public.profiles;            -- ชื่อเริ่มต้นมาจากอีเมล แต่ละคนอ่านของตัวเองได้จาก "manage own profile"
-create or replace function public.add_xp(p_user_id uuid, p_xp int) returns void
-language sql security definer set search_path = '' as $$
-  update public.profiles set total_xp = total_xp + p_xp where id = p_user_id and id = auth.uid()
-$$;
+drop policy if exists "read all profiles" on public.profiles;            -- ชื่อเริ่มต้นมาจากอีเมล แต่ละคนอ่านของตัวเองได้จาก "manage own profile" ส่วน add_xp ในฐานข้อมูลจริงกันการเพิ่มแต้มให้คนอื่นอยู่แล้ว
 commit;
