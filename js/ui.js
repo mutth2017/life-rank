@@ -282,7 +282,7 @@ function review(arg) {
   const row = (a, name, sub, on = true) => a[0] === "#" ? `<a href="${a}"><span>${name}<small>${sub}</small></span>${arrow}</a>` : `<button data-a="${a}" ${on ? "" : "disabled"}><span>${name}<small>${sub}</small></span>${arrow}</button>`;
   if (t) {
     const e = esc(id), L = DB.state.live, last = S.practices.filter(p => p.topic === id).at(-1);
-    return `${back("#/review", "ทบทวน")}<h1>${esc(t.name)}</h1><p class="soft">${esc(SUBJ[t.subject] || t.subject)}</p>
+    return `${back("#/review", "ทบทวน")}<h1>${esc(t.name)}</h1><p class="soft">${esc(SUBJ[t.subject] || t.subject)}</p>${lib.packs.some(p => isAuto(p.data) && p.data.topics?.some(x => x.id === id)) ? `<p class="soft small">${AUTO} เทียบกับสไลด์ก่อนใช้สอบจริง</p>` : ""}
     <div class="quests" style="margin-top:18px">${t.notes ? row(topicHref("note", id), "Short note", `${t.notes} หัวข้อ`) : row("none", "Short note", "ยังไม่มีในบทนี้", false)}${t.cards ? row("review:" + e, "Flashcard", `จำได้ ${t.known} จาก ${t.cards} ใบ`) : row("none", "Flashcard", "ยังไม่มีในบทนี้", false)}${t.more ? row("more:" + e, "Flashcard เจาะลึก", `${t.more} ใบ ไม่ออกในสอบประจำสัปดาห์`) : ""}</div>
     <div class="gap" style="margin-top:28px">${t.quiz ? btn("practice:" + e, L?.topic === id ? "ทำควิซต่อ" : "ไปทำควิซ", "", "go") : `<button class="go" disabled>ไปทำควิซ</button>`}</div><p class="soft small" style="margin-top:10px;text-align:center">${!t.quiz ? "บทนี้ยังไม่มีข้อฝึก" : last ? `ครั้งล่าสุด ${last.right}/${last.n} · ${D(last.day)} · รอบฝึก ไม่นับ RR` : "สูงสุด 10 ข้อ รอบฝึก ไม่นับ RR"}</p>`;
   }
@@ -459,6 +459,7 @@ function coach(m) {
 }
 
 // ---------- คลังและตั้งค่า ----------
+const AUTO = "ส่งอัตโนมัติ ยังไม่ได้ตรวจเอง", isAuto = d => d.checked === "auto";
 const packLine = d => { const n = k => d[k]?.length || 0, parts = [n("questions") && `ข้อสอบ ${n("questions")} ข้อ`, n("cards") && `การ์ด ${n("cards")} ใบ`, n("notes") && `Short note ${n("notes")} หัวข้อ`, n("books") && `หนังสือ ${n("books")} เล่ม`].filter(Boolean); return `${n("questions") || n("cards") || n("notes") ? AREAS[d.area].name + " · " : ""}${parts.join(" · ")}`; };
 const KINDS = { quiz: "ข้อสอบ", cards: "Flashcards", tips: "คำแนะนำ" };
 const HOW = { quiz: "CSV: โจทย์,คำตอบ,ลวง1,ลวง2,ลวง3\nหรือ MD: ## โจทย์ แล้วตามด้วย - [x] ข้อถูก และ - [ ] ข้อลวง 3 ข้อ", cards: "CSV: หน้า,หลัง\nหรือบรรทัดละใบ: หน้า :: หลัง", tips: "CSV: หัวข้อ,รายละเอียด,วัดผล\nหรือบรรทัดละข้อ: - หัวข้อ: รายละเอียด" };
@@ -484,18 +485,32 @@ function library() {
   <section class="sec" style="margin-top:20px"><h2>นำเข้าเนื้อหา</h2>${p ? preview(p) : `<p class="soft small">ชุดจาก Claude เลือกไฟล์ได้เลย ถ้าเป็นไฟล์ของคุณเอง เลือกประเภทก่อน</p><div style="height:10px"></div>${seg(Object.entries(KINDS).map(([k, t]) => ["impKind:" + k, t, m.kind === k]))}
   <label class="btn go" style="color:var(--on-dark)">เลือกไฟล์ .json .csv .md<input type="file" accept=".json,.csv,.tsv,.md,.txt,application/json,text/csv,text/plain,text/markdown" data-file="pack" hidden></label>
   <details style="margin-top:14px"><summary>วางข้อความเอง</summary><form data-f="paste" style="margin-top:0"><label>ชื่อหัวข้อหรือวิชา<input name="topic" maxlength="60" value="${esc(m.topic)}" placeholder="เช่น PHR354 ยาชา"></label><label>ข้อความ<textarea name="text" required maxlength="2000000" placeholder="${esc(HOW[m.kind])}">${esc(m.text)}</textarea></label><button>ดูตัวอย่างก่อนบันทึก</button></form></details>`}</section>
-  <section class="sec"><h2>คลังในเครื่องนี้</h2><p class="soft small">เป็นข้อมูลส่วนตัว ไม่ได้อยู่บนเว็บ</p>${lib.packs.length ? `<ul class="list">${lib.packs.map(p => `<li><b>${esc(p.data.title || p.id)}</b><small>${packLine(p.data)} · รุ่น ${p.rev}</small></li>`).join("")}</ul>${last ? `<button class="link" data-a="undoPack">ถอนชุดที่นำเข้าล่าสุด</button>` : ""}` : `<p class="soft small">ยังไม่มีเนื้อหา</p>`}</section>
+  <section class="sec"><h2>คลังในเครื่องนี้</h2><p class="soft small">เป็นข้อมูลส่วนตัว ไม่ได้อยู่บนเว็บ</p>${lib.packs.length ? `<ul class="list">${lib.packs.map(p => `<li><b>${esc(p.data.title || p.id)}</b><small>${packLine(p.data)} · รุ่น ${p.rev}${isAuto(p.data) ? " · " + AUTO : ""}</small></li>`).join("")}</ul>${last ? `<button class="link" data-a="undoPack">ถอนชุดที่นำเข้าล่าสุด</button>` : ""}` : `<p class="soft small">ยังไม่มีเนื้อหา</p>`}</section>
   ${flags.length ? `<section class="sec"><h2>ข้อที่แจ้งว่าน่าสงสัย ${flags.length} ข้อ</h2><p class="soft small">ไม่ออกสอบอีกจนกว่าจะยกเลิก ส่งให้ Claude ตรวจกับชีทได้</p><ul class="list">${flags.map(f => `<li class="row"><span>${esc(lib.byId[f]?.text || f)}</span><button data-a="flag:${esc(f)}">ยกเลิก</button></li>`).join("")}</ul>${btn("copyFlags", "คัดลอกให้ Claude ตรวจ")}</section>` : ""}
   <div class="quests" style="margin-top:28px"><a href="#/settings"><span>ตั้งค่า<small>บัญชี สำรองข้อมูล กติกา และชื่อแรงค์</small></span>${arrow}</a></div>`;
 }
 function settings() {
   const s = DB.state;
   return `${back("#/library", "ฉัน")}<h1>ตั้งค่า</h1>
-  <section class="sec"><h2>สำรองออนไลน์</h2>${!DB.cloudReady ? `<p class="soft">ยังไม่ได้เชื่อมที่เก็บออนไลน์ ข้อมูลอยู่ในเครื่องนี้เครื่องเดียว ทำตามคู่มือตอนอยู่หน้าคอม</p>` : s.session ? `<p>${esc(s.session.email || "ล็อกอินแล้ว")}</p><p class="soft small">${s.sync === "busy" ? "กำลังซิงก์" : s.sync === "off" ? esc(s.error) : s.lastSync ? `ซิงก์ล่าสุด ${new Date(s.lastSync).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })}` : ""}</p><div class="gap">${btn("sync", "ซิงก์ตอนนี้")}</div><button class="link" data-a="logout">ออกจากระบบในเครื่องนี้</button>` : `${s.error ? `<p class="down">${esc(s.error)}</p>` : ""}<form data-f="login"><label>อีเมล<input name="email" type="email" autocomplete="username" required></label><label>รหัสผ่าน<input name="password" type="password" autocomplete="current-password" required></label><button class="go">ล็อกอิน</button></form>`}</section>
+  <section class="sec"><h2>สำรองออนไลน์</h2>${!DB.cloudReady ? `<p class="soft">ยังไม่ได้เชื่อมที่เก็บออนไลน์ ข้อมูลอยู่ในเครื่องนี้เครื่องเดียว ทำตามคู่มือตอนอยู่หน้าคอม</p>` : s.session ? `<p>${esc(s.session.email || "ล็อกอินแล้ว")}</p><p class="soft small">${s.sync === "busy" ? "กำลังซิงก์" : s.sync === "off" ? esc(s.error) : s.lastSync ? `ซิงก์ล่าสุด ${new Date(s.lastSync).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })}` : ""}</p><div class="gap">${btn("sync", "ซิงก์ตอนนี้")}${btn("auth:pass", "เปลี่ยนรหัสผ่าน")}</div><button class="link" data-a="logout">ออกจากระบบในเครื่องนี้</button>` : `${s.error ? `<p class="down">${esc(s.error)}</p>` : ""}${btn("askLogin", "ล็อกอิน", "ให้ข้อมูลตรงกันทุกเครื่อง", "go")}`}</section>
   <section class="sec"><h2>ไฟล์สำรอง</h2><p class="soft small">มีประวัติทั้งหมดและข้อสอบจากชีท เก็บไว้ในที่ส่วนตัว</p><div class="gap">${btn("export", "บันทึกไฟล์สำรอง")}<label class="btn" style="color:var(--ink);font-size:17px">กู้จากไฟล์สำรอง<input type="file" accept=".json,application/json" data-file="backup" hidden></label></div></section>
   <section class="sec"><h2>กติกา</h2><form data-f="rules"><label>เริ่มนับแรงค์<input type="date" name="start" value="${S.start}" required></label><label>ถ้าไม่ได้สอบทั้งสองรอบในสัปดาห์<select name="miss"><option value="0" ${S.settings.missBoth ? "" : "selected"}>ไม่หัก RR</option><option value="10" ${S.settings.missBoth ? "selected" : ""}>หัก 10 RR</option></select></label><label>เทอมที่กำลังเรียน<select name="term">${Array.from({ length: 8 }, (_, i) => i + 1).map(n => `<option value="${n}" ${n === S.settings.term ? "selected" : ""}>${R.termName(n)}</option>`).join("")}</select></label><p class="soft small">พอเปลี่ยนเทอม วิชาของเทอมก่อนจะกลายเป็นของเก่าไว้ทวน แรงค์ไม่เปลี่ยน</p><button>บันทึกกติกา</button></form></section>
   <section class="sec"><h2>ชุดตราแรงค์</h2><p class="soft small">สลับได้ตลอด แรงค์และ RR ไม่เปลี่ยน</p><div class="rk9 two">${[["3d", "ปั้น 3D โลหะ"], ["2d", "ปั้น 3D ลายเส้น"], ["draw", "วาดในเกม"], ["image", "รูปจากโค้ดของคุณ"]].map(([k, t]) => { const on = (S.settings.crest || "3d") === k; return `<button data-a="crest:${k}" aria-pressed="${on}"><span class="trio">${[0, 3, 8].map(i => crest(i, 0, true, k === "draw" ? "" : k)).join("")}</span><b>${t}</b><small>${on ? "✓ ใช้อยู่" : "แตะเพื่อใช้"}</small></button>`; }).join("")}</div></section>
   <section class="sec"><h2>ชื่อแรงค์</h2><p class="soft small">เปลี่ยนได้ตลอด แรงค์และ RR ไม่เปลี่ยน เว้นว่างไว้เพื่อใช้ชื่อเดิม</p><form data-f="names">${TIER_NAMES.map((t, i) => `<label>แรงค์ที่ ${i + 1}<input name="t${i}" maxlength="24" autocomplete="off" placeholder="${t}" value="${TIERS[i] === t ? "" : esc(TIERS[i])}"></label>`).join("")}<button>บันทึกชื่อแรงค์</button></form></section>`;
+}
+
+// ---------- ล็อกอิน ----------
+// โหมด: login, reset (ขออีเมล), link (วางลิงก์จากอีเมล), pass (ตั้งรหัสใหม่)
+const gated = r => DB.cloudReady && (local.auth?.mode === "pass" || (DB.localOnly() && !DB.state.skip && r !== "play" && r !== "cards"));
+function loginView() {
+  const a = local.auth ||= { mode: "login", email: "" }, mail = `<label>อีเมล<input name="email" type="email" autocomplete="username" required value="${esc(a.email)}"></label>`;
+  const V = {
+    login: ["ล็อกอินครั้งเดียวต่อเครื่อง แรงค์ การ์ด และชุดทบทวนจะตรงกันทั้งคอมและมือถือ", `<form data-f="login">${mail}<label>รหัสผ่าน<input name="password" type="password" autocomplete="current-password" required></label><button class="go">ล็อกอิน</button></form>`, `<button class="link" data-a="auth:reset">ลืมรหัสผ่าน หรือยังไม่เคยตั้ง</button><button class="link" data-a="skipLogin">เล่นในเครื่องนี้ก่อน ยังไม่ซิงก์</button>`],
+    reset: ["ใส่อีเมลของบัญชี จะส่งลิงก์ตั้งรหัสผ่านไปให้", `<form data-f="reset">${mail}<button class="go">ส่งอีเมล</button></form>`, `<button class="link" data-a="auth:link">มีลิงก์ในอีเมลแล้ว</button><button class="link" data-a="auth:login">กลับไปล็อกอิน</button>`],
+    link: ["เปิดอีเมล กดค้างที่ลิงก์ (บนคอมคลิกขวา) แล้วคัดลอกมาวางที่นี่ ลิงก์ใช้ได้ครั้งเดียว ถ้าเผลอกดเปิดแล้วหน้าเว็บไม่ขึ้น ให้คัดลอกที่อยู่บนแถบเว็บมาวางแทน", `<form data-f="link"><label>ลิงก์หรือรหัสจากอีเมล<input name="link" autocomplete="one-time-code" required></label><button class="go">ไปต่อ</button></form>`, `<button class="link" data-a="auth:reset">ขออีเมลใหม่</button><button class="link" data-a="auth:login">กลับไปล็อกอิน</button>`],
+    pass: ["ตั้งรหัสผ่านใหม่ แล้วใช้รหัสนี้ล็อกอินที่เครื่องอื่นได้เลย", `<form data-f="pass"><input type="email" autocomplete="username" value="${esc(DB.state.session?.email)}" hidden><label>รหัสผ่านใหม่ อย่างน้อย 8 ตัว<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><button class="go">บันทึกรหัสผ่าน</button></form>`, `<button class="link" data-a="auth:">ไว้ทีหลัง</button>`],
+  }[a.mode];
+  return `<div class="login"><header>ไต่แรงค์ชีวิต</header>${crest(R.rankAt(S.overall).tier, R.rankAt(S.overall).step)}<h1>${a.mode === "pass" ? "ตั้งรหัสผ่าน" : "ล็อกอิน"}</h1><p class="soft">${V[0]}</p>${DB.state.error && a.mode === "login" ? `<p class="down" role="alert">${esc(DB.state.error)}</p>` : ""}${V[1]}<div class="alt">${V[2]}</div>${installTip()}</div>`;
 }
 
 // ---------- วาดหน้า ----------
@@ -512,8 +527,8 @@ let lastRoute = null;
 function render() {
   const [r = "", arg] = location.hash.replace(/^#\/?/, "").split("/"), f = ROUTES[r] || home, full = r === "play" || r === "cards";
   if (r !== "progress") local.credits = null; if (r !== "plan") { local.draft = null; local.week = null; }
-  W = R.focusWeek(R.weekState(S), lib, S); app.className = full ? "full" : ""; app.innerHTML = f(arg);
-  $("#nav").innerHTML = full ? "" : `<nav aria-label="เมนูหลัก"><div>${TABS.map(([h, t, d]) => `<a href="#/${h}" ${(PARENT[r] ?? r) === h ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${t}</a>`).join("")}</div></nav>`;
+  W = R.focusWeek(R.weekState(S), lib, S); app.className = full ? "full" : ""; const gate = gated(r); app.innerHTML = gate ? loginView() : f(arg);
+  $("#nav").innerHTML = full || gate ? "" : `<nav aria-label="เมนูหลัก"><div>${TABS.map(([h, t, d]) => `<a href="#/${h}" ${(PARENT[r] ?? r) === h ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${t}</a>`).join("")}</div></nav>`;
   if (lastRoute !== location.hash) { if (!(r === "ranks" && lastRoute?.startsWith("#/ranks"))) scrollTo(0, 0); lastRoute = location.hash; }
 }
 async function copy(t) { try { await navigator.clipboard.writeText(t); say("คัดลอกแล้ว"); } catch { const a = document.createElement("textarea"); a.value = t; document.body.append(a); a.select(); const ok = document.execCommand("copy"); a.remove(); say(ok ? "คัดลอกแล้ว" : "คัดลอกไม่ได้ ลองอีกครั้ง"); } }
@@ -526,6 +541,8 @@ const topicHref = (r, id) => `#/${r}/${encodeURIComponent(id)}`;
 const homeArg = L => L.topic ? "topic:" + esc(L.topic) : L.area || "";
 const home4 = (a, ...id) => a === "topic" ? topicHref("review", id.join(":")) : a && a !== "pharm" ? "#/area/" + a : "#/pharm";
 const ACT = {
+  auth: m => { local.auth = m ? { mode: m, email: $("[data-f] [name=email]")?.value || local.auth?.email || "" } : null; render(); $(".login input:not([hidden])")?.focus(); },
+  skipLogin: async () => { await DB.skipLogin(); local.auth = null; render(); }, askLogin: async () => { await DB.skipLogin(false); local.auth = null; render(); },
   rivals: async v => { await log("setting", { k: "rivals", v }); render(); },
   effort: k => { local.effort = +k; render(); },
   crest: async k => { await log("setting", { k: "crest", v: k }); render(); say("เปลี่ยนชุดตราแล้ว"); },
@@ -569,7 +586,10 @@ const FORM = {
     }
     if (f.start !== S.start) await log("start", { day: f.start }); if (+f.miss !== S.settings.missBoth) await log("setting", { k: "missBoth", v: +f.miss }); if (+f.term !== S.settings.term) await log("setting", { k: "term", v: +f.term }); render(); say("บันทึกแล้ว"); },
   names: async f => { await log("setting", { k: "tiers", v: TIER_NAMES.map((_, i) => f["t" + i].trim()) }); render(); say("เปลี่ยนชื่อแรงค์แล้ว"); },
-  login: async f => { say("กำลังล็อกอิน"); await DB.login(f.email, f.password); refresh(); render(); say(DB.state.sync === "ok" ? "ล็อกอินและซิงก์แล้ว" : DB.state.error); },
+  login: async f => { say("กำลังล็อกอิน"); (local.auth ||= { mode: "login" }).email = f.email; await DB.login(f.email, f.password); local.auth = null; refresh(); render(); say(DB.state.sync === "ok" ? "ล็อกอินและซิงก์แล้ว" : DB.state.error); },
+  reset: async f => { say("กำลังส่ง"); await DB.sendReset(f.email); local.auth = { mode: "link", email: f.email }; render(); say("ถ้าอีเมลนี้มีบัญชี จะได้รับลิงก์ในไม่กี่นาที"); },
+  link: async f => { await DB.useLink(f.link, local.auth?.email); local.auth = { mode: "pass" }; render(); DB.sync(); },
+  pass: async f => { await DB.setPassword(f.password); local.auth = null; render(); say("ตั้งรหัสผ่านแล้ว"); DB.sync(); },
 };
 let busy = false;
 const guard = async f => { if (busy) return; busy = true; try { await f(); } catch (e) { console.error(e); say(e.message || "มีบางอย่างผิดพลาด ลองอีกครั้ง"); } busy = false; };
@@ -601,16 +621,24 @@ function hover(e) {
 }
 addEventListener("hashchange", () => { if (!S) return; if (local.cards && !location.hash.startsWith("#/cards")) { saveCards().then(() => { local.cards = null; }); } if (!location.hash.startsWith("#/play")) local.result = null; render(); });
 // ซิงก์เสร็จ: วาดใหม่เฉพาะตอนที่ไม่ได้พิมพ์หรือทำข้อสอบอยู่
-const quiet = () => { if (!S) return; refresh(); const r = location.hash; if (!/^#\/(play|cards|progress|plan)/.test(r) && !local.pack && !document.activeElement?.matches("input,textarea,select")) render(); };
+const quiet = () => { if (!S) return; refresh(); if (DB.state.fresh.length) { const n = DB.state.fresh.splice(0); say(n.length > 1 ? `มีเนื้อหาใหม่ ${n.length} ชุด` : `มีเนื้อหาใหม่: ${n[0].data.title || n[0].id}`); } const r = location.hash; if (!/^#\/(play|cards|progress|plan)/.test(r) && !local.pack && !document.activeElement?.matches("input,textarea,select")) render(); };
 DB.subscribe(quiet);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { quiet(); DB.sync(); } });
 addEventListener("online", () => DB.sync());
+setInterval(() => { if (document.visibilityState === "visible" && navigator.onLine !== false) DB.sync(true); }, 60000);
 
 try {
   await DB.open();
   // ไฟล์ลองเล่นไฟล์เดียวแนบเนื้อหามาด้วย (tools/make-trial.mjs) เวอร์ชันเว็บไม่มีส่วนนี้
   if (!DB.state.packs.length && globalThis.LIFE_RANK_STARTER) for (const d of globalThis.LIFE_RANK_STARTER) await DB.addPack(d);
   if (!DB.state.events.length && globalThis.LIFE_RANK_DEMO) await DB.restore({ format: "life-rank-backup", events: globalThis.LIFE_RANK_DEMO(globalThis.LIFE_RANK_STARTER), packs: [] });
-  refresh(); render(); DB.sync(); }
+  // เปิดลิงก์จากอีเมลแล้วเด้งกลับมาที่เกม: เก็บค่าแล้วลบออกจากแถบที่อยู่ทันที
+  const back = /[#&](access_token|error_code)=/.test(location.hash) ? location.hash : ""; let linkErr = "";
+  if (back) {
+    history.replaceState(null, "", location.pathname);
+    if (/error_code=/.test(back)) { local.auth = { mode: "reset", email: "" }; linkErr = "ลิงก์หมดอายุหรือใช้ไปแล้ว ขออีเมลใหม่อีกครั้ง"; }
+    else try { await DB.useLink(back); local.auth = { mode: "pass" }; } catch (e) { linkErr = e.message; }
+  }
+  refresh(); render(); if (linkErr) say(linkErr); DB.sync(); }
 catch (e) { console.error(e); app.innerHTML = `<h1>เปิดที่เก็บข้อมูลในเครื่องไม่ได้</h1><p>ถ้าใช้โหมดส่วนตัว ให้เปิดในหน้าต่างปกติแล้วลองใหม่</p>`; }
 if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});

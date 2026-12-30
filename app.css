@@ -151,3 +151,7 @@ input[type=range]{padding:0;border:0;background:none;accent-color:var(--ink);min
 
 /* Short note */
 .sn{margin-top:8px}.sn section{padding:18px 0;border-bottom:1px solid var(--line)}.sn h2{margin-bottom:8px}.sn ul{display:grid;gap:8px;padding-left:20px;margin-bottom:10px}.sn li{line-height:1.7}.sn li::marker{color:var(--gold)}
+
+.login{display:grid;gap:10px;padding-top:6px;text-align:center}.login header{color:var(--soft);font:600 16px/1.5 var(--head)}
+.login form{text-align:left}.login .alt{display:grid;justify-items:center;margin-top:6px}.login .alt .link{text-align:center}
+.login .crest{width:min(34vw,150px);height:auto;margin:0 auto}
