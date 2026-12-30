@@ -116,6 +116,7 @@ export function derive(events, now = Date.now(), rules = RULES) {
     pos: Object.fromEntries(AREA_IDS.map(k => [k, 0])), seg: Object.fromEntries(AREA_IDS.map(k => [k, []])),
     overall: 0, hist: [], rounds: [], qs: {}, topics: {}, cards: {}, cardDays: {}, exams: {}, pauses: {}, plans: {},
     measures: [], drills: [], practice: {}, practices: [], weeks: {}, hidden: {}, flags: {}, coach: {}, books: {}, packsOff: {}, notes: [],
+    did: {}, acts: {}, first: ev.length ? dayOf(ev[0].t) : null,   // ใช้วัดความสม่ำเสมอ (steady.js)
   };
   for (const e of ev) if (e.type === "start") S.start = e.day;
   // สัปดาห์ที่ต้องดูว่าพลาดทั้งสองรอบหรือไม่ แทรกเป็นเหตุการณ์คำนวณเอง
@@ -138,7 +139,12 @@ export function derive(events, now = Date.now(), rules = RULES) {
     S.overall = Math.min(2699, sum / CREDIT_SUM);
     S.hist.push({ t: e.t, overall: S.overall, pos: { ...S.pos }, why: e.type, area });
   };
+  // สิ่งที่เกมเห็นเองในแต่ละวัน: การ์ดเภสัช ควิซทบทวนเภสัช หรืออะไรก็ได้ของด้านอื่น
+  const act = (day, kind) => { (S.acts[day] ||= {})[kind] = true; };
   for (const e of seq) {
+    if (e.day && e.type === "cards" && !e.area) act(e.day, "cards");
+    else if (e.day && e.type === "practice" && e.area === "pharm") act(e.day, "review");
+    else if (e.day && ["cards", "practice", "drill", "check", "measure"].includes(e.type) && e.area !== "pharm") act(e.day, "other");
     const started = e.day ? e.day >= S.start : dayOf(e.t) >= S.start;
     switch (e.type) {
       case "setting": S.settings[e.k] = e.v; break;
@@ -163,6 +169,7 @@ export function derive(events, now = Date.now(), rules = RULES) {
       case "book": S.books[e.bid] = e.status; break;
       case "packOff": S.packsOff[e.pid] = Math.max(S.packsOff[e.pid] || 0, e.rev); break;
       case "week": S.weeks[e.week] = e.blocks; break;           // แผนรายสัปดาห์ที่แก้เอง
+      case "did": if (e.off) delete S.did[e.key]; else S.did[e.key] = true; break;   // ติ๊กเองว่าทำตามแผนแล้ว key = สัปดาห์|รหัสรายการ
       case "hide": S.hidden[e.key] = e.day; break;              // จุดอ่อนที่กดว่าทำแล้ว
       case "measure": S.measures.push(e); break;
       case "drill":                                      // ฝึกด้านอื่น เก็บสถิติรายข้อ แต่ไม่ให้ RR
