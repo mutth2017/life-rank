@@ -5,8 +5,7 @@ import { AREAS, AREA_IDS, CREDIT_PRESETS, CREDIT_SUM, CRIT, LADDER, TIERS, TIER_
 import { bust, crest, gem, gateCrest, flourish, setCrestSet } from "./art.js";
 import { textToPack } from "./textimport.js";
 import { fromMira, isMira } from "./mira.js";
-import { VERSIONS, EFFORTS, YEAR, chance, project } from "./versions.js";
-import { RIVALS, STUDY, WEEKS, race, monthStats, monthMax, monthReady } from "./rivals.js";
+import * as T from "./steady.js";
 
 const $ = s => document.querySelector(s), app = $("#app");
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
@@ -15,7 +14,7 @@ const D = (day, o = { day: "numeric", month: "short" }) => { const [y, m, d] = d
 const monthName = m => D(m + "-01", { month: "long", year: "numeric" });
 const DAYS = ["จ", "อ", "พ", "พฤ", "ศ", "ส", "อา"];
 const KIND = { free: "สอบประจำสัปดาห์ (ล่วงหน้า)", sun: "สอบประจำสัปดาห์", warm: "รอบซ้อม", gate: "ด่านเลื่อนแรงค์", drill: "ฝึก", vocab: "สุ่มทดสอบคำ", practice: "ควิซทบทวน" };
-const local = { cards: null, result: null, draft: null, credits: null, week: null, effort: 0.8, vw: 52, pack: null, imp: { kind: "quiz", area: "pharm", topic: "", text: "", name: "" } };
+const local = { cards: null, result: null, draft: null, credits: null, week: null, vw: 52, pack: null, imp: { kind: "quiz", area: "pharm", topic: "", text: "", name: "" } };
 let S, lib, W;
 
 function refresh() { S = R.derive(DB.state.events); setTierNames(S.settings.tiers); setCrestSet(S.settings.crest || "3d", () => { if (!app.classList.contains("full") && !app.contains(document.activeElement)) render(); }); lib = R.libraryOf(DB.state.packs, S); W = R.focusWeek(R.weekState(S), lib, S); }
@@ -105,7 +104,7 @@ function pharm() {
   <div class="quests">${DB.state.live && !DB.state.live.area ? q("resume", "ทำข้อสอบต่อ", `${KIND[DB.state.live.kind]} ข้อ ${DB.state.live.i + 1} จาก ${DB.state.live.qs.length}`) : q("#/exam", "สอบเภสัช", W.pre ? "ซ้อมได้ไม่จำกัด ยังไม่นับ RR" : W.sunOpen ? "เปิดอยู่ ถึง 20:00 น." : W.done ? "สัปดาห์นี้สอบแล้ว" : W.freeOpen ? "20 ข้อ วันอาทิตย์ หรือทำล่วงหน้าได้เลย" : "ดูรอบถัดไปและประวัติ")}
   ${lib.cards.some(c => c.area === "pharm") ? q("#/deck", "การ์ดประจำสัปดาห์", deckLine(deck())) + (rust ? q("cards:pharm:rust", "การ์ดที่เริ่มลืม", `${rust} ใบรอทวน`) : "") : ""}
   ${R.reviewIndex(S, lib).length ? q("#/review", "ทบทวน", "เลือกวิชาและบท: Short note, Flashcard, ควิซ") : ""}
-  ${q("#/plan", "แผนรายสัปดาห์", plan.list.length ? `เน้น ${esc(plan.list.map(x => x.subject).join(", "))}` : "จัดเวลาจันทร์ถึงอาทิตย์")}${q("#/exams", "ตารางสอบ", W.exam ? `${esc(W.exam.subject)} ${W.examIn ? `อีก ${W.examIn} วัน` : "วันนี้"}` : "เพิ่มวันสอบเพื่อให้แอปเน้นวิชานั้น")}</div>
+  ${q("#/week", "ความสม่ำเสมอ", steadyLine())}${q("#/plan", "แผนรายสัปดาห์", plan.list.length ? `เน้น ${esc(plan.list.map(x => x.subject).join(", "))}` : "จัดเวลาจันทร์ถึงอาทิตย์")}${q("#/exams", "ตารางสอบ", W.exam ? `${esc(W.exam.subject)} ${W.examIn ? `อีก ${W.examIn} วัน` : "วันนี้"}` : "เพิ่มวันสอบเพื่อให้แอปเน้นวิชานั้น")}</div>
   <p class="small soft" style="margin-top:10px">${W.paused ? "กดพักไว้ สัปดาห์นี้ไม่ต้องสอบ" : W.done?.kind === "free" ? "ทำล่วงหน้าแล้ว วันอาทิตย์นี้ว่างได้เลย" : ""}</p>${W.pre ? "" : `<button class="link" data-a="pause">${W.paused ? "ยกเลิกการพัก" : "พักสัปดาห์นี้"}</button>`}</section>
   <section class="sec"><h2>เป้าของด้านอื่น</h2><div class="quests">${S.on.filter(k => k !== "pharm").map(k => q("#/area/" + k, AREAS[k].short, esc(LADDER[k][S.checks[k].length]?.[0] || "ผ่านครบทุกเป้าแล้ว"))).join("")}${q("#/prime", "ร่างไพรม์", "เลือกด้านที่อยากพัฒนา")}</div></section>
   ${rusty.length ? `<section class="sec"><h2>หัวข้อเริ่มลืม</h2><p class="soft small">พลาดบ่อย 2 รอบติด จะกลับมาในการ์ดและรอบหน้า</p><ul class="list">${rusty.map(([id, t]) => `<li class="row"><span>${topicName(id)}</span><span class="soft">${pct(t.ok / t.n)}</span></li>`).join("")}</ul></section>` : ""}
@@ -215,7 +214,7 @@ function play() {
   <p class="soft small" style="margin-bottom:8px">${q.age === "old" ? `<span class="tag">${L.area ? "เคยเจอแล้ว" : "ทบทวนเนื้อหาเก่า • Spaced Repetition"}</span> ` : ""}${topicName(x.topic)}</p><h1 class="q" style="font-family:var(--body);font-weight:600">${esc(x.text)}</h1>
   <div class="opts">${q.opts.map((o, i) => `<button class="opt ${done ? (o === x.ans ? "right" : i === L.pick ? "bad" : "dim") : ""}" data-a="ans:${i}" ${done ? "disabled" : ""}>${done && o === x.ans ? "<b>คำตอบ</b>" : done && i === L.pick ? "<b>ที่คุณเลือก</b>" : ""}${esc(o)}</button>`).join("")}</div>
   ${done ? `<div id="why"><h2 class="${ok ? "good" : "down"}">${ok ? "ถูก" : "ยังไม่ใช่"}</h2><p>${esc(x.why)}</p><p class="soft small" style="margin-top:6px">${esc(x.src)}</p></div>
-  ${rivalLine(L)}<div class="foot">${fore}${btn("next", L.i + 1 < L.qs.length ? "ข้อต่อไป" : "ดูผล", "", "go")}<button class="link" data-a="flag:${esc(x.id)}">${S.flags[x.id] ? "ยกเลิกการแจ้งข้อนี้" : "ข้อนี้น่าสงสัย ไม่ต้องออกอีก"}</button></div>`
+  <div class="foot">${fore}${btn("next", L.i + 1 < L.qs.length ? "ข้อต่อไป" : "ดูผล", "", "go")}<button class="link" data-a="flag:${esc(x.id)}">${S.flags[x.id] ? "ยกเลิกการแจ้งข้อนี้" : "ข้อนี้น่าสงสัย ไม่ต้องออกอีก"}</button></div>`
     : `<div class="foot">${fore}<button class="link" data-a="leave">พักไว้ก่อน กลับมาทำต่อได้</button>${L.area ? `<button class="link" data-a="dropLive:${homeArg(L)}">เลิกรอบนี้ ไม่บันทึก</button>` : ""}</div>`}`;
 }
 async function answer(i) {
@@ -241,7 +240,6 @@ function result() {
   ${counts && W.gate.full ? `<div class="card" style="text-align:center"><span class="promo">PROMO READY</span><p>RR ของเภสัชเต็มแล้ว</p><div class="gap"><a class="btn" href="#/gate">ดูด่านเลื่อนแรงค์ →</a></div></div>` : ""}
   ${counts ? `<div style="margin-top:22px">${rankRow(S.pos.pharm, "เภสัช", W.gate.full ? 100 : undefined)}${bar(W.gate.full ? 1 : S.pharm.rr % 100 / 100, AREAS.pharm.color)}</div>` : ""}
   <section class="sec">${[["เรื่องใหม่", neu, "var(--new)"], ["ของเก่า", old, "var(--old)"]].filter(x => x[1].length).map(([t, a, col]) => `<div class="row"><span>${t}</span><span>${c(a)}/${a.length}</span></div>${bar(c(a) / a.length, col)}`).join("")}</section>
-  ${rivalRound(S.rounds.length - 1)}
   <section class="sec"><h2>${miss.length ? `ข้อที่พลาด ${miss.length} ข้อ` : "ไม่มีข้อที่พลาด"}</h2>${miss.map(q => missItem(q[0])).join("")}</section>
   <div class="foot">${missCards(miss).length ? btn("cards:pharm:miss", `ทวนการ์ดของข้อที่พลาด ${missCards(miss).length} ใบ`) : ""}${btn("closeRes", "กลับหน้าเควสต์", "", "go")}</div>`;
 }
@@ -379,35 +377,95 @@ const bookItem = b => `<li><b>${esc(b.title)}</b><small>${b.author === "-" ? "" 
 const series = pick => { const by = {}; for (const h of S.hist) by[R.dayOf(h.t)] = pick(h); const start = S.hist.length ? R.dayOf(S.hist[0].t) : S.start; const a = [[R.addDays(start, -1), 0], ...Object.entries(by).sort((x, y) => x[0] < y[0] ? -1 : 1)]; if (a.at(-1)[0] < W.day) a.push([W.day, a.at(-1)[1]]); return a; };
 const pathOf = (a, X, Y) => a.map((p, i) => i ? `H${X(p[0])}V${Y(p[1])}` : `M${X(p[0])} ${Y(p[1])}`).join("");
 let chartData = null;
+// แรงค์ที่ควรได้ถ้าทำตามแผน 50% เปลี่ยนทุกครั้งที่จบสัปดาห์
+const L50 = T.LEVELS.find(l => l.id === T.BASE), base = () => T.project(S.on, S.credits).find(l => l.id === T.BASE);
+function expectedLine(t0) {
+  const n = T.weeksDone(S, W.day), from = T.since(S); if (n < 1) return [];
+  const O = base().overall, E = []; for (let w = 0; w <= n; w++) { const d = R.addDays(from, w * 7); E.push([d < t0 ? t0 : d, O[w]]); }
+  if (E.at(-1)[0] < W.day) E.push([W.day, O[n]]); return E;
+}
 function mainChart() {
-  const a = series(h => h.overall), t0 = a[0][0], span = Math.max(1, R.diffDays(t0, a.at(-1)[0])), top = Math.max(100, Math.ceil(Math.max(...a.map(p => p[1])) / 100) * 100), w = 350, h = 200, l = 46, b = 24;
+  const a = series(h => h.overall); if (T.weeksDone(S, W.day) > 0 && a[0][0] > T.since(S)) a.unshift([T.since(S), 0]);   // เริ่มวันเดียวกับเส้น 50%
+  const t0 = a[0][0], span = Math.max(1, R.diffDays(t0, a.at(-1)[0])), E = expectedLine(t0), top = Math.max(100, Math.ceil(Math.max(...a.map(p => p[1]), ...E.map(p => p[1])) / 100) * 100), w = 350, h = 200, l = 46, b = 24;
   const X = d => +(l + R.diffDays(t0, d) / span * (w - l - 8)).toFixed(1), Y = v => +(24 + (1 - v / top) * (h - b - 24)).toFixed(1), gap = Math.ceil(top / 400) * 100;
-  chartData = { a, X, Y, w };
+  chartData = { a, E, X, Y, w };
   let g = ""; for (let v = 0; v <= top; v += gap) g += `<path d="M0 ${Y(v)}H${w}" stroke="var(--line)"/><text x="0" y="${+(Y(v) - 7).toFixed(1)}">${R.rankName(v)}</text>`;
-  return `<figure class="chart" data-chart><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="กราฟแรงค์รวม ล่าสุด ${R.rankName(S.overall)}">${g}<path d="${pathOf(a, X, Y)}" fill="none" stroke="var(--gold)" stroke-width="2.5" stroke-linejoin="round"/><circle cx="${X(a.at(-1)[0])}" cy="${Y(a.at(-1)[1])}" r="5" fill="var(--gold)"/><g data-cur></g><text x="${l}" y="${h - 4}">${D(t0)}</text><text x="${w}" y="${h - 4}" text-anchor="end">${D(a.at(-1)[0])}</text></svg></figure>`;
+  return `<figure class="chart" data-chart><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="กราฟแรงค์รวม ล่าสุด ${R.rankName(S.overall)}${E.length ? ` เส้นที่ควรได้ถ้าทำ 50% อยู่ที่ ${R.rankName(E.at(-1)[1])}` : ""}">${g}${E.length > 1 ? `<path d="${pathOf(E, X, Y)}" fill="none" stroke="${L50.color}" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round"/>` : ""}<path d="${pathOf(a, X, Y)}" fill="none" stroke="var(--gold)" stroke-width="2.5" stroke-linejoin="round"/><circle cx="${X(a.at(-1)[0])}" cy="${Y(a.at(-1)[1])}" r="5" fill="var(--gold)"/><g data-cur></g><text x="${l}" y="${h - 4}">${D(t0)}</text><text x="${w}" y="${h - 4}" text-anchor="end">${D(a.at(-1)[0])}</text></svg></figure>${E.length > 1 ? `<div class="key"><span style="--c:var(--gold)">คุณ</span><span style="--c:${L50.color}">ควรได้ถ้าทำ 50% (เส้นประ)</span></div>` : ""}`;
 }
 function progress() {
-  const old28 = R.accuracy(S.rounds.filter(r => R.diffDays(r.day, W.day) <= 28), "old"), T = Object.entries(S.topics).sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n);
-  const c = local.credits ||= { ...S.credits }, sum = S.on.reduce((a, k) => a + c[k], 0), same = S.on.every(k => c[k] === S.credits[k]);
-  return `<h1>จัดอันดับ</h1><div style="height:12px"></div>${seg([["#/progress", "ภาพรวม", true], ["#/coach", "วิเคราะห์รายเดือน", false]])}
-  ${rankRow(S.overall, "แรงค์รวม")}${bar(S.overall % 100 / 100)}<p><a href="#/prime">ร่างไพรม์และด้านที่พัฒนา</a></p><p><a href="#/rivals">แข่งกับ AI 3 คน</a></p><p><a href="#/versions">เทียบกับตัวเอง 3 เวอร์ชัน</a></p><p><a href="#/ranks">ดูตราครบ 9 ขั้น</a></p>
-  ${S.hist.length ? mainChart() + `<details style="margin-top:10px"><summary>ดูเป็นตาราง</summary><table><tr><th>วันที่</th><th>แรงค์รวม</th></tr>${series(h => h.overall).slice(1).slice(-20).reverse().map(([d, v]) => `<tr><td>${D(d)}</td><td>${R.rankName(v)} · ${Math.floor(v % 100)} RR</td></tr>`).join("")}</table></details>` : `<p class="soft small">กราฟจะขึ้นหลังสอบรอบแรกหรือผ่านเป้าแรก</p>`}
+  const old28 = R.accuracy(S.rounds.filter(r => R.diffDays(r.day, W.day) <= 28), "old"), tops = Object.entries(S.topics).sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n);
+  const c = local.credits ||= { ...S.credits }, sum = S.on.reduce((a, k) => a + c[k], 0), same = S.on.every(k => c[k] === S.credits[k]), at = T.weeksDone(S, W.day), E = at > 0 ? base() : null;
+  return `<h1>จัดอันดับ</h1><div style="height:12px"></div>${dash("progress")}
+  ${versus()}
+  ${S.hist.length ? mainChart() + `<details style="margin-top:10px"><summary>ดูเป็นตาราง</summary><table><tr><th>วันที่</th><th>แรงค์รวม</th></tr>${series(h => h.overall).slice(1).slice(-20).reverse().map(([d, v]) => `<tr><td>${D(d)}</td><td>${R.rankName(v)} · ${Math.floor(v % 100)} RR</td></tr>`).join("")}</table></details>` : `<p class="soft small" style="margin-top:14px">กราฟจะขึ้นหลังสอบรอบแรกหรือผ่านเป้าแรก</p>`}
+  <div class="quests" style="margin-top:20px">${[["#/levels", "เทียบกับตัวเอง 80% 50% 20%", "ใน 1 ปีจะถึงแรงค์ไหน"], ["#/prime", "ร่างไพรม์", "ด้านที่พัฒนาและแรงค์สูงสุด"], ["#/ranks", "ตราแรงค์", "ดูครบ 9 ขั้น"]].map(([h, t, sub]) => `<a href="${h}"><span>${t}<small>${sub}</small></span>${arrow}</a>`).join("")}</div>
   <section class="sec"><div class="row"><h2>${S.on.length} ด้าน</h2><span class="soft small">หน่วยกิต</span></div>
-  ${S.on.map(k => { const r = R.rankAt(S.pos[k]), full = k === "pharm" && W.gate.full; return `<div class="arow">${gem(r.tier, r.step)}<a href="#/${k === "pharm" ? "pharm" : "area/" + k}">${AREAS[k].name}<small>${R.rankName(S.pos[k])}${k === "pharm" ? ` · ${full ? 100 : r.rr} RR` : ""}</small>${bar(k === "pharm" ? (full ? 1 : r.rr / 100) : S.checks[k].length % 3 / 3, AREAS[k].color)}</a><div class="cr"><button data-a="cr:${k}:-1" aria-label="ลด${AREAS[k].name}" ${c[k] <= 1 ? "disabled" : ""}>−</button><output>${c[k]}</output><button data-a="cr:${k}:1" aria-label="เพิ่ม${AREAS[k].name}" ${c[k] >= R.creditMax(S.on.length) ? "disabled" : ""}>+</button></div></div>`; }).join("")}
+  ${S.on.map(k => { const r = R.rankAt(S.pos[k]), full = k === "pharm" && W.gate.full; return `<div class="arow">${gem(r.tier, r.step)}<a href="#/${k === "pharm" ? "pharm" : "area/" + k}">${AREAS[k].name}<small>${R.rankName(S.pos[k])}${k === "pharm" ? ` · ${full ? 100 : r.rr} RR` : ""}${E ? `<br>ควรอยู่ ${R.rankName(E.pos[k][at])}` : ""}</small>${bar(k === "pharm" ? (full ? 1 : r.rr / 100) : S.checks[k].length % 3 / 3, AREAS[k].color)}</a><div class="cr"><button data-a="cr:${k}:-1" aria-label="ลด${AREAS[k].name}" ${c[k] <= 1 ? "disabled" : ""}>−</button><output>${c[k]}</output><button data-a="cr:${k}:1" aria-label="เพิ่ม${AREAS[k].name}" ${c[k] >= R.creditMax(S.on.length) ? "disabled" : ""}>+</button></div></div>`; }).join("")}
   <p style="margin-top:12px" class="small ${sum === CREDIT_SUM ? "soft" : "down"}">รวม ${sum} หน่วยกิต${sum === CREDIT_SUM ? "" : sum > CREDIT_SUM ? ` ต้องลดอีก ${sum - CREDIT_SUM}` : ` ต้องเพิ่มอีก ${CREDIT_SUM - sum}`}</p>
   ${same ? "" : `<div class="gap"><button class="go" data-a="saveCredits" ${sum !== CREDIT_SUM ? "disabled" : ""}>ใช้หน่วยกิตนี้</button></div>`}
   <div class="chips" style="margin-top:12px">${!R.allDefault(S.on) ? `<button data-a="spread">แบ่งให้อัตโนมัติ</button>` : Object.entries(CREDIT_PRESETS).map(([n, v]) => `<button data-a="preset:${n}">${n === "ปกติ" ? `รีเซ็ต ${AREA_IDS.map(k => v[k]).join("/")}` : n}</button>`).join("")}</div>
   <p class="soft small" style="margin-top:10px">ค่าใหม่มีผลกับ RR ที่ได้หลังจากนี้ แรงค์ที่ได้มาแล้วไม่ลด</p></section>
   <section class="sec"><h2>ความจำของเก่า</h2>${old28.n ? `<div class="big" style="font-size:52px">${pct(old28.p)}</div><p class="soft small">ถูก ${old28.ok} จาก ${old28.n} ข้อใน 4 สัปดาห์ล่าสุด คลาดเคลื่อนได้ราว ±${Math.round(old28.pm * 100)} จุด</p>` : `<p class="soft small">ยังไม่มีข้อของเก่าใน 4 สัปดาห์นี้</p>`}</section>
   ${firstVsNow()}
-  ${T.length ? `<section class="sec"><details><summary>เภสัชแต่ละหัวข้อ (${T.length})</summary><p class="soft small">เรียงจากที่ควรทวนก่อน</p>${T.map(([id, t]) => `<div class="row" style="margin-top:14px"><span>${topicName(id)}${R.topicRusty(t) ? ` <span class="gold small">เริ่มลืม</span>` : ""}</span><span>${t.ok}/${t.n}</span></div>${bar(t.ok / t.n, AREAS.pharm.color)}`).join("")}</details></section>` : ""}
+  ${tops.length ? `<section class="sec"><details><summary>เภสัชแต่ละหัวข้อ (${tops.length})</summary><p class="soft small">เรียงจากที่ควรทวนก่อน</p>${tops.map(([id, t]) => `<div class="row" style="margin-top:14px"><span>${topicName(id)}${R.topicRusty(t) ? ` <span class="gold small">เริ่มลืม</span>` : ""}</span><span>${t.ok}/${t.n}</span></div>${bar(t.ok / t.n, AREAS.pharm.color)}`).join("")}</details></section>` : ""}
   ${W.pre ? "" : `<div class="gap" style="margin-top:24px"><a class="btn" href="#/act/${R.actOf(S, W.day)}">การ์ดสรุปแอคนี้</a></div>`}`;
 }
-// ---------- ตัวเรา 3 เวอร์ชันใน 1 ปี (ประมาณการ ไม่กระทบแรงค์) ----------
-const myWeek = day => R.diffDays(S.start, day) / 7;
+// ---------- ความสม่ำเสมอ: เทียบกับแผนรายสัปดาห์ของตัวเอง (กติกาอยู่ใน steady.js ไม่กระทบแรงค์) ----------
+const dash = on => seg([["#/progress", "ภาพรวม", on === "progress"], ["#/week", "1 สัปดาห์", on === "week"], ["#/month", "1 เดือน", on === "month"], ["#/coach", "วิเคราะห์", on === "coach"]]);
+const dot = c => `<i class="dot" style="background:${c}"></i>`;
+const lvName = t => { const l = T.levelOf(t); return l ? `ระดับ ${l.id}%` : t.n ? "ต่ำกว่า 20%" : "ยังไม่มีผล"; };
+const lvColor = t => T.levelOf(t)?.color || "var(--soft)";
+const span2 = (a, b) => `${D(a)} – ${D(b)}`;
+// มาตรวัด 0-100 มีขีดที่ 20 50 80
+const meter = t => `<div class="meter" role="img" aria-label="ทำตามแผน ${t.pct ?? 0}% ${lvName(t)}"><div><i style="width:${t.pct ?? 0}%;background:${lvColor(t)}"></i>${[20, 50, 80].map(x => `<s style="left:${x}%"></s>`).join("")}</div><p>${[20, 50, 80].map(x => `<span style="left:${x}%" ${T.levelOf(t)?.id === x ? `class="on"` : ""}>${x}%</span>`).join("")}</p></div>`;
+const kindRows = items => Object.entries(T.KINDS).map(([k, name]) => [name, T.tally(items.filter(b => b.kind === k))]).filter(x => x[1].n).map(([name, t]) => `<div class="row" style="margin-top:12px"><span>${name}</span><span>${t.done}/${t.n}</span></div>${bar(t.done / t.n, lvColor(t))}`).join("");
+const steadyLine = () => { const t = T.tally(T.weekItems(S, lib, W.day, W.day)); return t.all ? t.n ? `สัปดาห์นี้ทำแล้ว ${t.done} จาก ${t.all} · ${lvName(t)}` : `สัปดาห์นี้มี ${t.all} อย่างในแผน` : `เริ่มนับ ${D(T.since(S))}`; };
+function versus() {
+  const n = T.weeksDone(S, W.day), E = base().overall, row = (pos, color, name, sub) => { const k = R.rankAt(pos); return `<li class="vrow">${gem(k.tier, k.step)}<span>${dot(color)}${name}<small>${sub}</small></span><b class="rk">${R.rankName(pos)}</b></li>`; };
+  const me = row(S.overall, "var(--gold)", "<b>คุณตอนนี้</b>", `${Math.floor(S.overall % 100)} / 100 RR`), at = n < 1 ? 4 : n, d = Math.floor(S.overall) - Math.floor(E[at]), all = T.tally(T.rangeItems(S, lib, T.since(S), W.day, W.day));
+  return `<ul class="list">${me}${row(E[at], L50.color, "ควรได้ถ้าทำ 50%", n < 1 ? `เมื่อครบ 1 เดือน (${D(R.addDays(T.since(S), 28))})` : `${Math.floor(E[at] % 100)} / 100 RR · จบสัปดาห์ที่ ${n}`)}</ul>
+  <div class="note" style="margin-top:6px"><b>${n < 1 ? (n < 0 ? `เริ่มเทียบ ${D(T.since(S))}` : "เทียบครั้งแรกเมื่อจบสัปดาห์นี้") : d > 0 ? `นำเส้น 50% อยู่ ${d} RR` : d < 0 ? `ตามเส้น 50% อยู่ ${-d} RR` : "อยู่บนเส้น 50% พอดี"}</b><p class="small">${all.n ? `ตั้งแต่เริ่มทำตามแผนจริง ${all.pct}% (${lvName(all)})` : "ทำตามแผนรายสัปดาห์แล้วระดับจะขึ้นที่นี่"} <a href="#/week">ดูรายสัปดาห์</a></p></div>`;
+}
+function week(arg) {
+  const today = W.day, okDay = /^\d{4}-\d{2}-\d{2}$/.test(arg || ""), w = okDay && R.weekOf(arg) <= W.week ? R.weekOf(arg) : W.week, end = R.addDays(w, 6), now = w === W.week, items = T.weekItems(S, lib, w, today), t = T.tally(items), best = t.all ? Math.floor((t.done + t.open) * 100 / t.all) : 0;
+  const goals = T.LEVELS.map(l => { const k = T.need(t, l.id); return `<li class="row"><span>${dot(l.color)}จบที่ ${l.id}%</span><span class="${k === 0 ? "good" : k === null ? "soft" : ""}">${k === 0 ? "✓ ถึงแล้ว" : k === null ? "ไม่ทันแล้ว" : `ทำอีก ${k} อย่าง`}</span></li>`; }).join("");
+  const tick = b => {
+    if (b.state === "off") return `<span class="soft small">ไม่นับ</span>`;
+    if (b.auto) return `<b class="good small">✓ จากในเกม</b>`;
+    if (b.kind === "exam" || b.day > today || R.diffDays(b.day, today) > 7) return `<span class="soft small">${b.state === "done" ? "✓ ทำแล้ว" : b.state === "miss" ? "ไม่ได้ทำ" : b.day > today ? "ยังไม่ถึง" : "รอสอบ"}</span>`;
+    return `<button class="tick" data-a="did:${esc(b.key)}" aria-pressed="${b.state === "done"}" aria-label="${esc(b.text)}">${b.state === "done" ? "✓ ทำแล้ว" : "ทำแล้ว"}</button>`;
+  };
+  return `<h1>จัดอันดับ</h1><div style="height:12px"></div>${dash("week")}
+  <div class="row"><h2>${now ? "สัปดาห์นี้" : "สัปดาห์"} ${span2(w, end)}</h2><span style="flex:none"><a class="back" href="#/week/${R.addDays(w, -7)}" aria-label="สัปดาห์ก่อน">‹ ก่อน</a>${now ? "" : `<a class="back" href="#/week/${R.addDays(w, 7)}" aria-label="สัปดาห์ถัดไป">ถัดไป ›</a>`}</span></div>
+  ${!t.all ? `<div class="note">${end < T.since(S) || w <= T.since(S) ? `เริ่มนับความสม่ำเสมอ ${D(T.since(S))} พร้อมกับแรงค์` : "สัปดาห์นี้ไม่มีรายการในแผน"} ด้านล่างคือแผนของสัปดาห์นี้</div>` : `<div class="card" style="text-align:center"><div class="big">${t.n ? t.pct : "–"}<small>${t.n ? "%" : ""}</small></div><p><b>${lvName(t)}</b></p>${meter(t)}<p class="soft small">${t.n ? `ทำแล้ว ${t.done} จาก ${t.n} อย่างที่ถึงกำหนด` : "ยังไม่มีอย่างที่ถึงกำหนด"}${t.open ? ` เหลืออีก ${t.open} อย่าง` : ""}</p></div>`}
+  <div class="days">${DAYS.map((d, i) => { const day = R.addDays(w, i), x = T.tally(items.filter(b => b.day === day)); return `<div class="${day === today ? "now " : ""}${x.all && x.done === x.all ? "done" : ""}">${d}<i>${x.all ? `${x.done}/${x.all}` : ""}</i></div>`; }).join("")}</div>
+  ${t.open ? `<section class="sec"><h2>อยากจบสัปดาห์ที่ระดับไหน</h2><ul class="list">${goals}</ul><p class="soft small">ทำที่เหลือครบจะจบที่ ${best}%</p></section>` : ""}
+  <section class="sec"><h2>เช็ครายวัน</h2><p class="soft small">การ์ด ควิซ และการสอบในเกมนับให้เอง ส่วนที่ทำนอกเกมกดเองได้ ย้อนหลังไม่เกิน 7 วัน</p>
+  ${DAYS.map((_, i) => { const day = R.addDays(w, i), L = items.filter(b => b.day === day); return L.length ? `<div class="day"><b class="${day === today ? "gold" : ""}">${D(day, { weekday: "long", day: "numeric", month: "short" })}</b>${L.map(b => `<div class="blk"><time>${esc(b.at)}</time><span>${esc(b.text)}<small>${T.KINDS[b.kind]}</small></span>${tick(b)}</div>`).join("")}</div>` : ""; }).join("")}<a class="back" href="#/plan">แก้แผนรายสัปดาห์ ›</a></section>
+  ${t.n ? `<section class="sec"><h2>แยกตามประเภท</h2>${kindRows(items)}</section>` : ""}`;
+}
+function month(arg) {
+  const today = W.day, cur = today.slice(0, 7), m = /^\d{4}-(0[1-9]|1[0-2])$/.test(arg || "") && arg <= cur ? arg : cur, first = m + "-01", nextM = R.addDays(first, 31).slice(0, 7), last = R.addDays(nextM + "-01", -1), start = T.since(S);
+  const items = T.rangeItems(S, lib, first, last, today), t = T.tally(items), pad = R.dow(first), days = R.diffDays(first, last) + 1;
+  const cell = i => { const day = R.addDays(first, i), x = T.tally(items.filter(b => b.day === day)), p = x.n ? x.done / x.n : 0; return `<a href="#/week/${day}" class="${x.n ? (p >= .75 ? "hi" : "") : "na"} ${day === today ? "now" : ""}" style="--p:${Math.round(p * 100)}%" aria-label="${D(day)} ${x.n ? `ทำ ${x.done} จาก ${x.n}` : "ยังไม่นับ"}">${i + 1}<small>${x.n ? `${x.done}/${x.n}` : ""}</small></a>`; };
+  const weeks = []; for (let w = R.weekOf(first); w <= last && w <= today; w = R.addDays(w, 7)) { const x = T.tally(items.filter(b => b.week === w)); if (x.n) weeks.push([w, x]); }
+  const weak = Object.keys(T.KINDS).map(k => [k, T.tally(items.filter(b => b.kind === k))]).filter(x => x[1].n && x[1].pct < 80).sort((a, b) => a[1].done / a[1].n - b[1].done / b[1].n)[0];
+  // แรงค์ที่ขึ้นในเดือนนี้ เทียบกับที่ควรขึ้นของแต่ละระดับ นับเฉพาะสัปดาห์ที่จบแล้ว
+  const upto = last < today ? R.addDays(last, 1) : today, w0 = Math.max(0, T.weeksDone(S, first)), w1 = T.weeksDone(S, upto), at = day => S.hist.filter(h => R.dayOf(h.t) < day).at(-1)?.overall || 0, gain = (last < today ? at(upto) : S.overall) - at(first);
+  const gains = w1 > w0 ? [["<b>คุณ</b>", "var(--gold)", gain], ...T.project(S.on, S.credits).map(l => [l.name, l.color, l.overall[w1] - l.overall[w0]])] : [], top = Math.max(1, ...gains.map(g => g[2]));
+  return `<h1>จัดอันดับ</h1><div style="height:12px"></div>${dash("month")}
+  <div class="row"><h2>${monthName(m)}</h2><span style="flex:none"><a class="back" href="#/month/${R.prevMonth(m)}" aria-label="เดือนก่อน">‹ ก่อน</a>${m < cur ? `<a class="back" href="#/month/${nextM}" aria-label="เดือนถัดไป">ถัดไป ›</a>` : ""}</span></div>
+  ${t.n ? `<div class="card" style="text-align:center"><div class="big">${t.pct}<small>%</small></div><p><b>${lvName(t)}</b></p>${meter(t)}<p class="soft small">ทำแล้ว ${t.done} จาก ${t.n} อย่างที่ถึงกำหนด</p></div>` : `<div class="note">${last < start ? "เดือนนี้อยู่ก่อนวันเริ่มนับ" : "ยังไม่มีอย่างที่ถึงกำหนดในเดือนนี้"} เริ่มนับ ${D(start)}</div>`}
+  <section class="sec"><h2>รายวัน</h2><div class="cal">${DAYS.map(d => `<b>${d}</b>`).join("")}${"<span></span>".repeat(pad)}${Array.from({ length: days }, (_, i) => cell(i)).join("")}</div><p class="soft small" style="margin-top:8px">ยิ่งเข้มยิ่งทำครบ แตะวันเพื่อดูทั้งสัปดาห์</p></section>
+  ${weeks.length ? `<section class="sec"><h2>รายสัปดาห์</h2>${weeks.map(([w, x]) => `<a class="wk" href="#/week/${w}"><span class="row"><span>${span2(w < first ? first : w, R.addDays(w, 6) > last ? last : R.addDays(w, 6))}<small>${lvName(x)}</small></span><b>${x.pct}%</b></span>${bar(x.done / x.n, lvColor(x))}</a>`).join("")}</section>` : ""}
+  ${t.n ? `<section class="sec"><h2>แยกตามประเภท</h2>${kindRows(items)}${weak ? `<div class="note"><b>หลุดบ่อยสุด: ${T.KINDS[weak[0]]}</b><p class="small">ทำได้ ${weak[1].done} จาก ${weak[1].n} ครั้ง ${weak[1].n - weak[1].done > 1 ? "ถ้าหนักไป ลดหรือย้ายเวลา" : "ลองย้ายเวลา"}ใน<a href="#/plan">แผนรายสัปดาห์</a></p></div>` : ""}</section>` : ""}
+  ${gains.length ? `<section class="sec"><h2>แรงค์รวมที่ขึ้นเดือนนี้</h2>${gains.map(([n, c, v]) => `<div class="row rvb"><span>${dot(c)}${n}</span><span>${sign(Math.round(v))} RR</span></div>${bar(v / top, c)}`).join("")}<p class="soft small">ของแต่ละระดับเป็นค่าประมาณ นับเฉพาะสัปดาห์ที่จบแล้ว</p></section>` : ""}`;
+}
+// ---------- ตัวเราที่ทำได้ 80% 50% 20% ใน 1 ปี (ประมาณการ) ----------
+const YEAR = T.YEAR, myWeek = day => R.diffDays(T.since(S), day) / 7;
 const mine = () => { const a = [[0, 0]]; for (const h of S.hist) { const w = myWeek(R.dayOf(h.t)); if (w >= 0 && w <= YEAR) a.push([w, h.overall]); } const now = Math.min(YEAR, myWeek(W.day)); if (now >= 0 && a.at(-1)[0] < now) a.push([now, a.at(-1)[1]]); return a; };
-function versionsView() {
-  const V = project(S.credits, local.effort), at = local.vw, now = myWeek(W.day), me = mine(), w = 350, h = 236, l = 0, r = 66, b = 24;
+function levelsView() {
+  const V = T.project(S.on, S.credits), at = local.vw, now = myWeek(W.day), me = mine(), w = 350, h = 236, l = 0, r = 66, b = 24;
   const top = Math.ceil(Math.max(...V.map(v => v.overall[YEAR]), ...me.map(p => p[1])) / 300 + 0.05) * 300;
   const X = x => +(l + x / YEAR * (w - l - r)).toFixed(1), Y = v => +(16 + (1 - v / top) * (h - b - 16)).toFixed(1);
   let g = ""; for (let v = 0; v <= top; v += 300) g += `<path d="M0 ${Y(v)}H${w - r}" stroke="var(--line)"/>${v && v < top ? `<text x="0" y="${+(Y(v) - 6).toFixed(1)}">${TIERS[v / 300]}</text>` : ""}`;
@@ -421,63 +479,16 @@ function versionsView() {
   const seen = me.filter(p => p[0] <= at + 0.99).at(-1)[1], past = now >= at;
   return `<figure class="chart"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="แรงค์รวมโดยประมาณเมื่อครบ 1 ปี ${V.map(v => `${v.name} ${R.rankName(v.overall[YEAR])}`).join(", ")}">${g}</svg></figure>
   <p class="soft small" style="margin-top:14px">แรงค์รวมในสัปดาห์ที่ ${at}${at === YEAR ? " (ครบ 1 ปี)" : ""}</p>
-  <ul class="list">${V.slice().reverse().map(v => row(v.overall[at], v.color, v.name, `${Math.floor(v.overall[at] % 100)} / 100 RR`)).join("")}${now < 0 ? row(S.overall, "var(--ink)", "คุณตอนนี้", `เริ่มนับ ${D(S.start)}`) : row(past ? seen : S.overall, "var(--ink)", past ? "คุณในสัปดาห์นั้น" : "คุณตอนนี้", past ? "แรงค์จริง" : `แรงค์จริง สัปดาห์ที่ ${Math.floor(now)}`)}</ul>`;
+  <ul class="list">${V.map(v => row(v.overall[at], v.color, v.name, `${Math.floor(v.overall[at] % 100)} / 100 RR`)).join("")}${now < 0 ? row(S.overall, "var(--ink)", "คุณตอนนี้", `เริ่มนับ ${D(S.start)}`) : row(past ? seen : S.overall, "var(--ink)", past ? "คุณในสัปดาห์นั้น" : "คุณตอนนี้", past ? "แรงค์จริง" : `แรงค์จริง สัปดาห์ที่ ${Math.floor(now)}`)}</ul>`;
 }
-function versions() {
-  const full = project(S.credits, 1), half = project(S.credits, 0.5), end = v => v.overall[YEAR], beat = half.filter(v => v.id !== "plain" && end(v) < end(full[0])).at(-1), eff = project(S.credits, local.effort);
-  return `${back("#/progress", "จัดอันดับ")}<h1>ตัวคุณ 3 เวอร์ชัน</h1><p class="soft">ถ้าขยันเท่ากัน แต่เก่งไม่เท่ากัน ใน 1 ปีจะอยู่แรงค์ไหน</p>
-  <p class="soft small" style="margin:18px 0 6px">ทำตามแผนได้กี่สัปดาห์</p>${seg(EFFORTS.map(([k, t]) => ["effort:" + k, t, local.effort === k]))}
-  <div id="vs">${versionsView()}</div>
+function levels() {
+  const V = T.project(S.on, S.credits), end = v => R.rankName(v.overall[YEAR]), all = T.tally(T.rangeItems(S, lib, T.since(S), W.day, W.day)), me = T.levelOf(all);
+  return `${back("#/progress", "จัดอันดับ")}<h1>ตัวคุณที่สม่ำเสมอต่างกัน</h1><p class="soft">คนเดิม แผนเดิม ต่างกันแค่ทำตามแผนได้ 80% 50% หรือ 20% ใน 1 ปีจะอยู่แรงค์ไหน</p>
+  <div class="note"><b>${all.n ? `ตอนนี้คุณทำได้ ${all.pct}% · ${lvName(all)}` : `เริ่มนับ ${D(T.since(S))}`}</b><p class="small">${!all.n ? "ระดับของคุณจะขึ้นหลังวันแรกที่มีรายการในแผน" : me ? `ถ้ารักษาระดับนี้ไว้ ครบ 1 ปีจะอยู่ราว ${end(V.find(v => v.id === me.id))}` : `ขยับขึ้นมาที่ 20% ครบ 1 ปีจะอยู่ราว ${end(V[2])}`}</p></div>
+  <div id="vs">${levelsView()}</div>
   <label style="margin-top:16px">เลื่อนดูทีละสัปดาห์<input type="range" min="0" max="${YEAR}" value="${local.vw}" data-vw></label>
-  ${beat ? `<div class="note" style="margin-top:18px"><b>ความสม่ำเสมอไปได้ไกลกว่าความเก่ง</b><p class="small">คนธรรมดาที่ทำทุกสัปดาห์จบปีที่ ${R.rankName(end(full[0]))} สูงกว่า${beat.name}ที่ทำแค่ครึ่งหนึ่ง ซึ่งจบที่ ${R.rankName(end(beat))}</p></div>` : ""}
-  <section class="sec"><details><summary>แต่ละด้านเมื่อครบ 1 ปี</summary><table class="v3"><tr><th>ด้าน</th>${eff.map(v => `<th>${v.name}</th>`).join("")}</tr>${S.on.filter(k => !AREAS[k].custom).map(k => `<tr><td>${AREAS[k].short}</td>${eff.map(v => `<td>${R.rankName(v.pos[k][YEAR])}</td>`).join("")}</tr>`).join("")}</table><p class="soft small">หุ่นใช้เวลาเท่ากันทุกคน ลงทุนต้องรอผลจริงเป็นเดือน ความเก่งจึงช่วยสองด้านนี้ได้น้อย</p></details>
-  <details><summary>ตัวเลขพวกนี้มาจากไหน</summary><p class="small">แอปจำลอง 1 ปีด้วยกติกา RR และด่านเลื่อนแรงค์จริงของเกม กับหน่วยกิตที่คุณตั้งไว้ตอนนี้ แต่ระดับความเก่งและเวลาฝึกเป็น<b>ค่าที่ Claude ประมาณ</b> ไม่ได้มาจากข้อมูลของคุณ ใช้ดูทิศทาง ไม่ใช่คำทำนาย</p>
-  <table class="v3"><tr><th>สมมติว่า</th>${VERSIONS.map(v => `<th>${v.name}</th>`).join("")}</tr><tr><td>ตอบถูกวันแรก</td>${VERSIONS.map(v => `<td>${pct(chance(v.base, 0))}</td>`).join("")}</tr><tr><td>เภสัชเก่งขึ้นต่อปี (แรงค์ใหญ่)</td>${VERSIONS.map(v => `<td>${v.gain}</td>`).join("")}</tr><tr><td>ฝึกอังกฤษ พูด จีน ลงทุนได้เร็ว</td>${VERSIONS.map(v => `<td>${v.speed} เท่า</td>`).join("")}</tr></table></details></section>`;
-}
-// ---------- คู่แข่ง AI 3 คน (คำนวณในเครื่อง ไม่เรียก AI ออนไลน์ ไม่กระทบแรงค์) ----------
-let raceKey, raceMemo;
-function rivalsNow(L = null) {
-  const key = [DB.state.events.length, S.rounds.at(-1)?.id, lib.questions.length, L?.at || 0].join("|");
-  if (key !== raceKey) { raceMemo = race(S, lib, L); raceKey = key; }
-  return raceMemo;
-}
-const rivalsOn = () => S.settings.rivals !== "off";
-const dot = c => `<i class="dot" style="background:${c}"></i>`;
-const WHY = { slip: "รู้เนื้อหาแต่วิเคราะห์พลาด", forgot: "เคยรู้แต่ลืม", unknown: "ยังไม่ได้อ่าน" };
-function rivalLine(L) {
-  if (L.area || !rivalsOn()) return "";
-  return `<ul class="rv" aria-label="คู่แข่งตอบข้อนี้">${rivalsNow(L).map(r => { const q = r.live.qs[L.i]; return `<li>${dot(r.color)}<span>${r.name}</span><b class="${q.ok ? "good" : "down"}">${q.ok ? "ถูก" : "ผิด"}</b><small>${q.ok ? (q.why === "guess" ? "เดาถูก" : "") : WHY[q.why]}</small></li>`; }).join("")}</ul>`;
-}
-function rivalRound(i) {
-  if (!rivalsOn()) return "";
-  const me = S.rounds[i], rows = [...rivalsNow().map(r => ({ name: r.name, color: r.color, right: r.rounds[i].right })), { name: "คุณ", color: "var(--ink)", right: me.right, me: true }].sort((a, b) => b.right - a.right);
-  return `<section class="sec"><div class="row"><h2>ข้อสอบชุดเดียวกัน</h2><a class="small" href="#/rivals">ดูแรงค์คู่แข่ง</a></div>${rows.map(r => `<div class="row rvb"><span>${dot(r.color)}${r.me ? `<b>${r.name}</b>` : r.name}</span><span>${r.right}/${me.n}</span></div>${bar(r.right / me.n, r.color)}`).join("")}</section>`;
-}
-// ผลจำลอง 1 เดือนขึ้นกับชุดข้อสอบในเครื่องเท่านั้น คำนวณครั้งเดียวแล้วจำไว้จนปิดแอป
-const monthKey = () => lib.packs.map(p => p.id + "." + p.rev).join();
-async function runMonth() {
-  const key = monthKey(); if (local.month?.key === key) return;
-  local.month = { key, list: null };
-  const list = await monthStats(lib, 60, () => new Promise(f => setTimeout(f)));
-  if (local.month.key === key) { local.month.list = list; if (location.hash === "#/rivals") $("#rvm").innerHTML = monthView(); }
-}
-function monthView() {
-  const L = local.month?.key === monthKey() && local.month.list, max = monthMax(); if (!L) return `<p class="soft" role="status">กำลังให้ทั้ง 3 คนเล่น 1 เดือน…</p>`;
-  return `<ul class="list">${L.slice().reverse().map(r => { const k = R.rankAt(r.pos); return `<li class="vrow">${gem(k.tier, k.step)}<span>${dot(r.color)}${r.name}<small>สะสม ${r.pos} RR · ถูก ${pct(r.acc)}</small></span><b class="rk">${R.rankName(r.pos)}</b></li>`; }).join("")}</ul>
-  <p class="soft small" style="margin-top:12px">ถูกครบทุกข้อทั้งเดือนยังได้มากสุด ${max} RR คือ ${R.rankName(max)} แรงค์ใน 1 เดือนจึงห่างกันไม่มาก ให้ดูที่เปอร์เซ็นต์ตอบถูกแทน</p>
-  <details><summary>พลาดเพราะอะไร</summary><table class="v3"><tr><th>ข้อที่ผิด</th>${L.map(r => `<th>${r.name}</th>`).join("")}</tr>${Object.keys(WHY).map(w => `<tr><td>${WHY[w]}</td>${L.map(r => `<td>${pct(r.miss[w])}</td>`).join("")}</tr>`).join("")}<tr><td>RR ใน 8 จาก 10 ครั้ง</td>${L.map(r => `<td>${r.low}–${r.high}</td>`).join("")}</tr></table><p class="soft small">จำลองคนละ 60 ครั้งแล้วใช้ค่ากลาง เพราะครั้งเดียวมีดวงปน</p></details>`;
-}
-function rivals() {
-  const on = rivalsOn(), V = rivalsNow(), n = S.rounds.length, right = S.rounds.reduce((a, r) => a + r.right, 0), total = S.rounds.reduce((a, r) => a + r.n, 0), ready = monthReady(lib);
-  if (ready) setTimeout(runMonth, 60);
-  const row = (pos, color, name, ok, all) => { const k = R.rankAt(pos); return { pos, ok, html: `<li class="vrow">${gem(k.tier, k.step)}<span>${dot(color)}${name}<small>${pos % 300 >= 299 ? "RR เต็ม รอด่าน" : `${Math.floor(pos % 100)} / 100 RR`} · ถูก ${pct(ok / all)}</small></span><b class="rk">${R.rankName(pos)}</b></li>` }; };
-  return `${back("#/progress", "จัดอันดับ")}<h1>คู่แข่ง AI 3 คน</h1><p class="soft">ทำข้อสอบข้อเดียวกับคุณทุกรอบ ลืมได้และวิเคราะห์พลาดได้เหมือนคน</p>
-  <section class="sec"><h2>แรงค์เภสัชตอนนี้</h2>${n ? `<ul class="list">${[row(S.pos.pharm, "var(--ink)", "<b>คุณ</b>", right, total), ...V.map(r => row(r.pos, r.color, r.name, r.right, r.n))].sort((a, b) => b.pos - a.pos || b.ok - a.ok).map(x => x.html).join("")}</ul><p class="soft small" style="margin-top:12px">จาก ${n} รอบ ${total} ข้อ รอบซ้อมนับแค่ข้อที่ถูก ไม่นับ RR</p>` : `<p class="soft small">เริ่มแข่งเมื่อคุณทำข้อสอบเภสัชรอบแรก</p>`}
-  <div class="gap">${btn("rivals:" + (on ? "off" : "on"), on ? "ซ่อนคู่แข่งตอนทำข้อสอบ" : "แสดงคู่แข่งตอนทำข้อสอบ")}</div></section>
-  <section class="sec"><h2>ถ้าเล่นครบ 1 เดือน</h2><p class="soft small">${WEEKS} สัปดาห์แรกของซีซั่น สอบครบทุกรอบ ด้วยข้อสอบในเครื่องคุณและกติกาจริง</p><div id="rvm">${ready ? monthView() : `<p class="soft small">ต้องมีข้อสอบเภสัชอย่างน้อย ${R.CFG.sizes.gate} ข้อก่อน</p>`}</div></section>
-  <section class="sec"><details><summary>ทำให้แข่งกันแฟร์อย่างไร</summary><p class="small">AI จริงมีฐานข้อมูลและไม่ลืม คนจึงสู้ยาก คู่แข่งในเกมนี้เลยเป็นแบบจำลองคนเรียน ทุกคนทวนวันละ ${STUDY} เรื่องเท่ากัน จันทร์ถึงเสาร์ จากหัวข้อที่จะออกสอบและที่เคยออก ต่างกันที่จำเก่ง ลืมช้า และวิเคราะห์แม่นแค่ไหน ข้อที่เคสซับซ้อนยิ่งพลาดง่าย</p>
-  <table class="v3"><tr><th>สมมติว่า</th>${RIVALS.map(r => `<th>${r.name}</th>`).join("")}</tr><tr><td>IQ ประมาณ</td>${RIVALS.map(r => `<td>${r.iq}</td>`).join("")}</tr><tr><td>รู้อยู่แล้ววันแรก</td>${RIVALS.map(r => `<td>${pct(r.know)}</td>`).join("")}</tr><tr><td>อ่านครั้งเดียวจำได้</td>${RIVALS.map(r => `<td>${pct(r.learn)}</td>`).join("")}</tr><tr><td>ลืมไปครึ่งหนึ่งใน</td>${RIVALS.map(r => `<td>${r.half} วัน</td>`).join("")}</tr><tr><td>วิเคราะห์เคสยากสุดพลาด</td>${RIVALS.map(r => `<td>${pct(r.slip * 4)}</td>`).join("")}</tr></table>
-  <p class="soft small">ตัวเลขทั้งหมดเป็น<b>ค่าที่ Claude ประมาณ</b> IQ แปลงเป็นคะแนนสอบตรงๆ ไม่ได้ ใช้เป็นคู่ซ้อม ไม่ใช่การวัด IQ</p></details></section>`;
+  <section class="sec"><details><summary>แต่ละด้านเมื่อครบ 1 ปี</summary><table class="v3"><tr><th>ด้าน</th>${V.map(v => `<th>${v.id}%</th>`).join("")}</tr>${S.on.map(k => `<tr><td>${AREAS[k].short}</td>${V.map(v => `<td>${R.rankName(v.pos[k][YEAR])}</td>`).join("")}</tr>`).join("")}</table></details>
+  <details><summary>ตัวเลขพวกนี้มาจากไหน</summary><p class="small">แอปจำลอง 1 ปีด้วยกติกา RR และด่านเลื่อนแรงค์จริงของเกม กับด้านและหน่วยกิตที่คุณตั้งไว้ตอนนี้ ต่างกันแค่ทำตามแผนได้กี่เปอร์เซ็นต์ แต่ความเร็วที่เก่งขึ้นและเวลาฝึกเป็น<b>ค่าที่ Claude ประมาณ</b> ไม่ได้มาจากข้อมูลของคุณ ใช้ดูทิศทาง ไม่ใช่คำทำนาย</p><p class="small">สมมติว่าตอบถูกวันแรก ${pct(T.chance(T.ME.base, 0))} ถ้าทำครบทั้งปีเภสัชเก่งขึ้น ${T.ME.gain} แรงค์ใหญ่ ด้านที่เพิ่มเองคิดเป้าละ 5 สัปดาห์ และมีผลสอบจริงถึงเกณฑ์เมื่อถึงแรงค์ที่ต้องใช้</p></details></section>`;
 }
 function firstVsNow() {
   const by = {}; for (const m of S.measures) (by[m.area + "|" + m.label] ||= []).push(m);
@@ -494,7 +505,7 @@ function act(n) {
 function coach(m) {
   const now = W.day.slice(0, 7), month = /^\d{4}-\d{2}$/.test(m || "") ? m : (W.day.slice(8) < "08" ? R.prevMonth(now) : now), x = R.insights(S, lib, month);
   const v = R.velocity(S, W.day), weak = R.weakness(S, lib, W.day);
-  return `<h1>จัดอันดับ</h1><div style="height:12px"></div>${seg([["#/progress", "ภาพรวม", false], ["#/coach", "วิเคราะห์รายเดือน", true]])}
+  return `<h1>จัดอันดับ</h1><div style="height:12px"></div>${dash("coach")}
   <div class="row"><h2>${monthName(month)}</h2><span><a class="back" href="#/coach/${R.prevMonth(month)}" aria-label="เดือนก่อน">‹ ก่อน</a>${month < now ? `<a class="back" href="#/coach/${now}">เดือนนี้ ›</a>` : ""}</span></div>
   <div class="card" style="text-align:center"><span class="soft small">ความเร็วการไต่แรงค์รวม 30 วันล่าสุด</span><p class="delta ${v < 0 ? "down" : "good"}">${sign(+v.toFixed(1))} RR/เดือน</p></div>
   <ul class="list"><li class="row"><span>สอบ</span><b>${x.rounds} รอบ</b></li><li class="row"><span>RR เภสัช</span><b>${sign(x.rr)}</b></li><li class="row"><span>แรงค์รวม</span><b>${sign(+x.gain.toFixed(1))} RR</b></li></ul>
@@ -581,9 +592,9 @@ function ranks(arg) {
   return `${back("#/progress", "จัดอันดับ")}<h1>ตราแรงค์ 9 ขั้น</h1><div class="rkbig">${crest(i, i < now ? 3 : i === now ? R.rankAt(S.overall).step : 0)}<h2 class="rk">${TIERS[i]}</h2><p class="soft small">${i === now ? `ตอนนี้อยู่ ${R.rankName(S.overall)}` : i < now ? "ผ่านมาแล้ว" : `อีก ${Math.ceil(i * 300 - S.overall)} RR จากแรงค์รวมตอนนี้`}</p></div>
   <div class="rk9">${TIERS.map((t, k) => `<a href="#/ranks/${k}" ${k === i ? `aria-current="true"` : ""}>${gem(k)}<b class="rk">${t}</b><small>${k === now ? "อยู่ตรงนี้" : k < now ? "✓ ผ่านแล้ว" : ""}</small></a>`).join("")}</div>`;
 }
-const ROUTES = { "": home, pharm, deck: weekCards, review, note, exam, gate, plan, exams, play, cards, area, progress, act, coach, ranks, versions, rivals, library, settings, prime, crit, friends, own };
+const ROUTES = { "": home, pharm, deck: weekCards, review, note, exam, gate, plan, exams, play, cards, area, progress, act, coach, ranks, week, month, levels, library, settings, prime, crit, friends, own };
 const TABS = [["", "หน้าแรก", "M4 11l8-7 8 7v9h-5v-6H9v6H4z"], ["pharm", "เควสต์", "M5 4h11l3 3v13H5zM9 10h6M9 14h6"], ["progress", "จัดอันดับ", "M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6zM9 12l2 2 4-4"], ["library", "ฉัน", "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6"]];
-const PARENT = { deck: "pharm", review: "pharm", note: "pharm", exam: "pharm", gate: "pharm", plan: "pharm", exams: "pharm", area: "pharm", coach: "progress", act: "progress", ranks: "progress", versions: "progress", rivals: "progress", settings: "library", prime: "progress", crit: "pharm", friends: "library", own: "progress" };
+const PARENT = { deck: "pharm", review: "pharm", note: "pharm", exam: "pharm", gate: "pharm", plan: "pharm", exams: "pharm", area: "pharm", coach: "progress", act: "progress", ranks: "progress", week: "progress", month: "progress", levels: "progress", settings: "library", prime: "progress", crit: "pharm", friends: "library", own: "progress" };
 let lastRoute = null;
 function render() {
   const [r = "", arg] = location.hash.replace(/^#\/?/, "").split("/"), f = ROUTES[r] || home, full = r === "play" || r === "cards";
@@ -607,8 +618,7 @@ const ACT = {
   exc: async (i, j) => { const F = local.friends, p = F.packs[i], f = F.friends[j], cur = F.except.find(e => e.pack === p.id && e.email === f.email); await DB.rpc("pack_except", { p_pack: p.id, p_email: f.email, p_allow: cur ? null : !sees(F, p, f) }); await loadFriends(); },
   friendDel: async i => { const f = local.friends.friends[i]; if (!confirm(`เอา ${f.email} ออกใช่ไหม เพื่อนจะไม่เห็นเนื้อหาของคุณอีก แรงค์ของเพื่อนยังอยู่`)) return; await DB.rpc("friend_remove", { p_email: f.email }); await loadFriends(); say("เอาออกแล้ว"); },
   skipLogin: async () => { await DB.skipLogin(); local.auth = null; render(); }, askLogin: async () => { await DB.skipLogin(false); local.auth = null; render(); },
-  rivals: async v => { await log("setting", { k: "rivals", v }); render(); },
-  effort: k => { local.effort = +k; render(); },
+  did: async (...k) => { const key = k.join(":"); await log("did", { key, off: !!S.did[key] }); render(); },
   crest: async k => { await log("setting", { k: "crest", v: k }); render(); say("เปลี่ยนชุดตราแล้ว"); },
   start, resume: () => go("#/play"), ans: i => answer(+i), next, leave: () => go("#/"), closeUp: h => { $("#over").innerHTML = ""; if (h) { local.result = null; go("#/"); } },
   closeRes: (...a) => { local.result = null; go(home4(...a)); }, dropLive: async (...a) => { await DB.setLive(null); go(home4(...a)); },
@@ -642,7 +652,7 @@ const ACT = {
   export: exportFile, sync: async () => { await DB.sync(); say(DB.state.sync === "ok" ? "ซิงก์แล้ว" : DB.state.error); }, logout: async () => { await DB.logout(); say("ออกจากระบบแล้ว ข้อมูลในเครื่องยังอยู่"); },
 };
 const FORM = {
-  block: (f, k) => { const [id, d] = k.split("|"), v = { at: f.at, min: Math.max(5, Math.min(600, +f.min || 30)), text: f.text.trim() }; return saveWeek(B => id ? B.map(b => b.id === id ? { ...b, ...v } : b) : [...B, { id: "u" + Date.now().toString(36), dow: +d, area: "", lock: false, ...v }]); },
+  block: (f, k) => { const [id, d] = k.split("|"), v = { at: f.at, min: Math.max(5, Math.min(600, +f.min || 30)), text: f.text.trim() }; return saveWeek(B => id ? B.map(b => b.id === id ? { ...b, ...v, area: v.text === b.text ? b.area : "" } : b) : [...B, { id: "u" + Date.now().toString(36), dow: +d, area: "", lock: false, ...v }]); },
   paste: f => { Object.assign(local.imp, { text: f.text, topic: f.topic, name: "", at: 0 }); readImport(); render(); },
   exam: async f => { await log("exam", { eid: crypto.randomUUID(), subject: f.subject.trim(), day: f.day }); render(); say("เพิ่มวันสอบแล้ว"); },
   check: async (f, k) => { await log("check", { area: k, n: S.checks[k].length + 1, note: f.note.trim(), day: W.day }); render(); },
@@ -679,7 +689,7 @@ let busy = false;
 const guard = async f => { if (busy) return; busy = true; try { await f(); } catch (e) { console.error(e); say(e.message || "มีบางอย่างผิดพลาด ลองอีกครั้ง"); } busy = false; };
 document.addEventListener("click", e => { const b = e.target.closest("[data-a]"); if (!b || b.disabled) return; const [a, ...args] = b.dataset.a.split(":"); if (ACT[a]) guard(() => ACT[a](...args)); });
 document.addEventListener("submit", e => { const f = e.target.closest("[data-f]"); if (!f) return; e.preventDefault(); const d = Object.fromEntries(new FormData(f)); guard(() => FORM[f.dataset.f](d, f.dataset.k)); });
-document.addEventListener("input", e => { if (e.target.matches("[data-vw]")) { local.vw = +e.target.value; $("#vs").innerHTML = versionsView(); } });
+document.addEventListener("input", e => { if (e.target.matches("[data-vw]")) { local.vw = +e.target.value; $("#vs").innerHTML = levelsView(); } });
 document.addEventListener("change", e => {
   const i = e.target.closest("[data-file]"); if (!i?.files[0]) return; const file = i.files[0];
   guard(async () => {
@@ -698,10 +708,10 @@ setInterval(() => { const x = $("[data-left]"); if (x) { x.textContent = leftTex
 document.addEventListener("pointermove", hover); document.addEventListener("pointerdown", hover);
 function hover(e) {
   const f = e.target.closest?.("[data-chart]"); if (!f) { document.querySelector(".tip")?.remove(); const c = $("[data-cur]"); if (c) c.innerHTML = ""; return; }
-  const { a, X, Y, w } = chartData, b = f.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * w; let p = a[0]; for (const q of a) if (X(q[0]) <= x) p = q;
+  const { a, E, X, Y, w } = chartData, b = f.getBoundingClientRect(), x = (e.clientX - b.left) / b.width * w; let p = a[0]; for (const q of a) if (X(q[0]) <= x) p = q;
   f.querySelector("[data-cur]").innerHTML = `<path d="M${X(p[0])} 20V176" stroke="var(--soft)"/><circle cx="${X(p[0])}" cy="${Y(p[1])}" r="5" fill="var(--gold)" stroke="var(--bg)" stroke-width="2"/>`;
   let t = f.querySelector(".tip"); if (!t) { t = document.createElement("div"); t.className = "tip"; f.append(t); }
-  t.textContent = `${D(p[0])} · ${R.rankName(p[1])} ${Math.floor(p[1] % 100)} RR`; t.style.left = Math.max(80, Math.min(b.width - 80, X(p[0]) / w * b.width)) + "px";
+  t.textContent = `${D(p[0])} · ${R.rankName(p[1])} ${Math.floor(p[1] % 100)} RR${(e => e ? ` · ควรได้ ${R.rankName(e[1])}` : "")(E.filter(q => X(q[0]) <= x).at(-1))}`; t.style.left = Math.max(80, Math.min(b.width - 80, X(p[0]) / w * b.width)) + "px";
 }
 addEventListener("hashchange", () => { if (!S) return; if (local.cards && !location.hash.startsWith("#/cards")) { saveCards().then(() => { local.cards = null; }); } if (!location.hash.startsWith("#/play")) local.result = null; render(); });
 // ซิงก์เสร็จ: วาดใหม่เฉพาะตอนที่ไม่ได้พิมพ์หรือทำข้อสอบอยู่
