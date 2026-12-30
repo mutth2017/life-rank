@@ -3,7 +3,7 @@
 const cfg = globalThis.LIFE_RANK_CONFIG || {};
 const base = (cfg.url || "").trim().replace(/\/+$/, ""), key = (cfg.key || "").trim();
 export const cloudReady = /^https?:\/\//.test(base) && !!key;
-export const state = { events: [], packs: [], session: null, live: null, sync: "local", error: "", lastSync: 0, storage: true };
+export const state = { events: [], packs: [], session: null, live: null, sync: "local", error: "", lastSync: 0, storage: true, skip: false, fresh: [] };
 let db, onChange = () => {};
 export const subscribe = f => { onChange = f; };
 
@@ -22,7 +22,7 @@ export async function open() {
   r.onupgradeneeded = () => { r.result.createObjectStore("events", { keyPath: "id" }); r.result.createObjectStore("packs", { keyPath: ["id", "rev"] }); r.result.createObjectStore("kv", { keyPath: "k" }); };
   db = await wrap(r);
   state.events = await all("events"); state.packs = await all("packs");
-  state.session = await kvGet("session") || null; state.live = await kvGet("live") || null; state.lastSync = await kvGet("lastSync") || 0;
+  state.session = await kvGet("session") || null; state.live = await kvGet("live") || null; state.lastSync = await kvGet("lastSync") || 0; state.skip = !!await kvGet("skipLogin");
   navigator.storage?.persist?.().catch(() => {});
 }
 export async function add(type, data = {}) {
@@ -53,35 +53,65 @@ export async function restore(d) {
 
 // ---------- ล็อกอินและซิงก์ ----------
 class AuthError extends Error {}
+const authCall = async (path, body, access, method = "POST") => {
+  const r = await fetch(`${base}/auth/v1/${path}`, { method, headers: { apikey: key, "Content-Type": "application/json", ...(access ? { Authorization: "Bearer " + access } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) })
+    .catch(() => { throw new TypeError("ต่ออินเทอร์เน็ตไม่ได้ ลองใหม่อีกครั้ง"); });
+  return [r, await r.json().catch(() => ({}))];
+};
+const toSession = j => ({ access: j.access_token, refresh: j.refresh_token, exp: Date.now() + j.expires_in * 1000, email: j.user?.email, uid: j.user?.id });
+const keep = async s => { await kvSet("session", s); state.session = s; return s; };
 async function token(grant, body) {
-  const r = await fetch(`${base}/auth/v1/token?grant_type=${grant}`, { method: "POST", headers: { apikey: key, "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) { if (r.status === 400 || r.status === 401 || r.status === 403) throw new AuthError("อีเมลหรือรหัสผ่านไม่ถูกต้อง"); throw new Error("ระบบล็อกอินไม่ตอบ (" + r.status + ")"); }
-  const s = { access: j.access_token, refresh: j.refresh_token, exp: Date.now() + j.expires_in * 1000, email: j.user?.email, uid: j.user?.id };
-  await kvSet("session", s); state.session = s;
-  return s;
+  const [r, j] = await authCall(`token?grant_type=${grant}`, body);
+  if (!r.ok) { if (r.status === 400 || r.status === 401 || r.status === 403) throw new AuthError("อีเมลหรือรหัสผ่านไม่ถูกต้อง"); throw new Error(r.status === 429 ? "ลองบ่อยเกินไป รอสักครู่แล้วลองใหม่" : "ระบบล็อกอินไม่ตอบ (" + r.status + ")"); }
+  return toSession(j);
 }
-export async function login(email, password) {
+// ใช้บัญชีนี้กับเครื่องนี้ ถ้าเครื่องมีข้อมูลของอีกบัญชีอยู่จะไม่รวมให้
+async function adopt(s) {
   const owner = await kvGet("owner");
-  const s = await token("password", { email: email.trim(), password });
-  if (owner && owner !== s.uid) { state.session = null; await kvSet("session", null); throw new Error("เครื่องนี้มีข้อมูลของอีกบัญชีอยู่ จึงไม่รวมให้"); }
-  await kvSet("owner", s.uid);
-  return sync();
+  if (owner && owner !== s.uid) throw new Error("เครื่องนี้มีข้อมูลของอีกบัญชีอยู่ จึงไม่รวมให้");
+  await kvSet("owner", s.uid); state.error = "";
+  return keep(s);
 }
-export async function logout() { state.session = null; await kvSet("session", null); state.sync = "local"; onChange(); }
+export async function login(email, password) { await adopt(await token("password", { email: email.trim(), password })); return sync(); }
+export async function skipLogin(v = true) { await kvSet("skipLogin", v); state.skip = v; }
+// ลืมรหัสผ่าน: ส่งอีเมลที่มีลิงก์ แล้วตั้งรหัสใหม่ ไม่บอกว่าอีเมลนี้มีบัญชีหรือไม่
+export async function sendReset(email) {
+  const [r, j] = await authCall("recover?redirect_to=" + encodeURIComponent(location.origin + location.pathname), { email: email.trim() });
+  if (!r.ok) throw new Error(r.status === 429 ? "ขออีเมลบ่อยเกินไป รอสักพักแล้วลองใหม่" : `ส่งอีเมลไม่ได้ (${r.status}) ${j.msg || j.error_description || ""}`);
+}
+// รับลิงก์จากอีเมล (วางมา หรือเปิดแล้วเด้งกลับมาที่เกม) หรือรหัสตัวเลขในอีเมล
+export async function useLink(text, email) {
+  const t = text.trim(), bad = new Error("ลิงก์หรือรหัสนี้ใช้ไม่ได้หรือหมดอายุแล้ว ขออีเมลใหม่อีกครั้ง");
+  const q = new URLSearchParams(t.replace(/^[^?#]*/, "").replace(/[?#]/g, "&"));
+  if (q.get("access_token")) {
+    const [r, user] = await authCall("user", null, q.get("access_token"), "GET"); if (!r.ok) throw bad;
+    return adopt(toSession({ access_token: q.get("access_token"), refresh_token: q.get("refresh_token"), expires_in: +q.get("expires_in") || 3600, user }));
+  }
+  const hash = q.get("token_hash") || q.get("token"), body = hash ? { type: q.get("type") || "recovery", token_hash: hash } : /^\d{6,10}$/.test(t) && email ? { type: "recovery", email: email.trim(), token: t } : null;
+  if (!body) throw bad;
+  const [r, j] = await authCall("verify", body); if (!r.ok || !j.access_token) throw bad;
+  return adopt(toSession(j));
+}
+export async function setPassword(password) {
+  if (state.session.exp < Date.now() + 60000) await keep(await token("refresh_token", { refresh_token: state.session.refresh }));
+  const [r, j] = await authCall("user", { password }, state.session.access, "PUT");
+  if (!r.ok) throw new Error(j.error_code === "same_password" ? "รหัสนี้เป็นรหัสเดิม ใช้ล็อกอินได้เลย" : j.error_code === "weak_password" ? "รหัสผ่านเดาง่ายเกินไป ลองให้ยาวขึ้น" : `ตั้งรหัสผ่านไม่ได้ (${r.status}) ${j.msg || ""}`);
+}
+export async function logout() { state.session = null; await kvSet("session", null); await skipLogin(false); state.sync = "local"; onChange(); }
 async function api(path, opt = {}) {
-  if (state.session.exp < Date.now() + 60000) await token("refresh_token", { refresh_token: state.session.refresh });
+  if (state.session.exp < Date.now() + 60000) await keep(await token("refresh_token", { refresh_token: state.session.refresh }));
   const r = await fetch(`${base}/rest/v1/${path}`, { ...opt, headers: { apikey: key, Authorization: "Bearer " + state.session.access, "Content-Type": "application/json", ...opt.headers } });
   if (!r.ok) throw new Error(`ที่เก็บออนไลน์ตอบ ${r.status}: ${(await r.text()).slice(0, 140)}`);
   return r.status === 201 || r.status === 204 ? null : r.json();
 }
 let running = null, again = false, timer;
-const syncSoon = () => { clearTimeout(timer); timer = setTimeout(sync, 600); };
-export function sync() {
+const syncSoon = () => { clearTimeout(timer); timer = setTimeout(() => sync(), 600); };
+// bg = ซิงก์เบื้องหลังตามรอบ วาดหน้าใหม่เฉพาะเมื่อมีของเปลี่ยน
+export function sync(bg = false) {
   if (!cloudReady || !state.session) { state.sync = "local"; return Promise.resolve(); }
-  if (running) { again = true; return running; }
+  if (running) { if (!bg) again = true; return running; }
   running = (async () => {
-    state.sync = "busy"; onChange();
+    const was = state.sync, n = state.events.length + state.packs.length; state.sync = "busy"; if (!bg) onChange();
     try {
       const up = state.events.filter(e => !e.synced);
       for (let i = 0; i < up.length; i += 200) {
@@ -105,14 +135,14 @@ export function sync() {
       const mine = new Set(state.packs.map(p => p.id + "|" + p.rev));
       for (const r of await api("packs?select=id,rev")) if (!mine.has(r.id + "|" + r.rev)) {
         const [p] = await api(`packs?select=id,rev,t,data&id=eq.${encodeURIComponent(r.id)}&rev=eq.${r.rev}`);
-        p.synced = 1; await write("packs", [p]); state.packs.push(p);
+        p.synced = 1; await write("packs", [p]); state.packs.push(p); state.fresh.push(p);
       }
       state.sync = "ok"; state.error = ""; state.lastSync = Date.now(); await kvSet("lastSync", state.lastSync);
     } catch (e) {
       if (e instanceof AuthError) { state.session = null; await kvSet("session", null); state.sync = "local"; state.error = "การล็อกอินหมดอายุ ล็อกอินใหม่อีกครั้ง ข้อมูลในเครื่องยังอยู่ครบ"; }
       else { state.sync = "off"; state.error = navigator.onLine === false || e instanceof TypeError ? "ยังไม่มีอินเทอร์เน็ต จะซิงก์ให้เมื่อต่อได้" : e.message; }
     }
-    running = null; onChange();
+    running = null; if (!bg || was !== state.sync || n !== state.events.length + state.packs.length) onChange();
     if (again) { again = false; return sync(); }
   })();
   return running;
