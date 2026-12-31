@@ -118,9 +118,13 @@ async function account(fn, body) {
   if (!r.ok) throw new Error(FAIL[j.error] || `ระบบไม่ตอบ (${r.status}) ลองใหม่อีกครั้ง`);
 }
 // สมัครไอดีใหม่ (supabase/functions/signup)
+export const usedBefore = async () => !!await kvGet("owner");
 export async function signup(id, password) {
-  if (await kvGet("owner")) throw new Error("เครื่องนี้มีข้อมูลของไอดีอื่นอยู่แล้ว ให้ล็อกอินด้วยไอดีเดิม หรือสมัครจากเครื่องอื่น");
   await account("signup", { id, password });
+  if (!await usedBefore()) return;
+  // เครื่องนี้เคยล็อกอินบัญชีอื่น และผู้เล่นตกลงแล้วว่าให้ข้อมูลในเครื่องไปกับไอดีใหม่: ส่งขึ้นใหม่ทั้งหมด บัญชีเดิมบนเว็บไม่ถูกแตะ
+  state.events.forEach(e => { delete e.synced; }); state.packs.forEach(p => { if (!p.shared) delete p.synced; });
+  await write("events", state.events); await write("packs", state.packs); await kvSet("cursor", 0); await kvSet("owner", null);
 }
 // ตั้งไอดีและรหัสให้บัญชีเดิมด้วยลิงก์ครั้งเดียว (supabase/functions/set-password)
 export const setupAccount = (code, id, password) => account("set-password", { code, id, password });

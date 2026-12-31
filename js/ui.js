@@ -683,7 +683,7 @@ const FORM = {
     if (f.start !== S.start) await log("start", { day: f.start }); if (+f.miss !== S.settings.missBoth) await log("setting", { k: "missBoth", v: +f.miss }); if (+f.term !== S.settings.term) await log("setting", { k: "term", v: +f.term }); render(); say("บันทึกแล้ว"); },
   names: async f => { await log("setting", { k: "tiers", v: TIER_NAMES.map((_, i) => f["t" + i].trim()) }); render(); say("เปลี่ยนชื่อแรงค์แล้ว"); },
   login: async f => { say("กำลังล็อกอิน"); (local.auth ||= { mode: "login" }).email = f.email; try { await DB.login(f.email, f.password); } catch (e) { DB.state.error = e.message; render(); $("#say").textContent = ""; return; } local.auth = null; refresh(); render(); say(DB.state.sync === "ok" ? "ล็อกอินและซิงก์แล้ว" : DB.state.error); },
-  signup: f => register(f, id => DB.signup(id, f.password)),
+  signup: async f => { if (await DB.usedBefore() && !confirm("เครื่องนี้เคยล็อกอินบัญชีอื่น แรงค์และข้อมูลในเครื่องนี้จะไปอยู่กับไอดีใหม่ด้วย สมัครเลยไหม")) return; await register(f, id => DB.signup(id, f.password)); },
   setup: f => register(f, id => DB.setupAccount(local.auth.code, id, f.password)),
   pass: async f => { await DB.setPassword(f.password); local.auth = null; render(); say("ตั้งรหัสผ่านแล้ว"); DB.sync(); },
 };
