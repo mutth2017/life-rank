@@ -549,8 +549,8 @@ function library() {
 function settings() {
   const s = DB.state;
   return `${back("#/library", "ฉัน")}<h1>ตั้งค่า</h1>
-  <section class="sec"><h2>สำรองออนไลน์</h2>${!DB.cloudReady ? `<p class="soft">ยังไม่ได้เชื่อมที่เก็บออนไลน์ ข้อมูลอยู่ในเครื่องนี้เครื่องเดียว ทำตามคู่มือตอนอยู่หน้าคอม</p>` : s.session ? `<p>${esc(s.session.email || "ล็อกอินแล้ว")}</p><p class="soft small">${s.sync === "busy" ? "กำลังซิงก์" : s.sync === "off" ? esc(s.error) : s.lastSync ? `ซิงก์ล่าสุด ${new Date(s.lastSync).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })}` : ""}</p><div class="gap">${btn("sync", "ซิงก์ตอนนี้")}${btn("auth:pass", "เปลี่ยนรหัสผ่าน")}</div><button class="link" data-a="logout">ออกจากระบบในเครื่องนี้</button>` : `${s.error ? `<p class="down">${esc(s.error)}</p>` : ""}${btn("askLogin", "ล็อกอิน", "ให้ข้อมูลตรงกันทุกเครื่อง", "go")}`}</section>
-  ${s.session && s.role?.owner ? `<div class="quests" style="margin-top:20px"><a href="#/friends"><span>เพื่อนและเนื้อหา<small>เชิญเพื่อน และเลือกว่าใครเห็นชุดไหน</small></span>${arrow}</a></div>` : ""}
+  <section class="sec"><h2>สำรองออนไลน์</h2>${!DB.cloudReady ? `<p class="soft">ยังไม่ได้เชื่อมที่เก็บออนไลน์ ข้อมูลอยู่ในเครื่องนี้เครื่องเดียว ทำตามคู่มือตอนอยู่หน้าคอม</p>` : s.session ? `<p>${esc(DB.idOf(s.session.email) || "ล็อกอินแล้ว")}</p><p class="soft small">${s.sync === "busy" ? "กำลังซิงก์" : s.sync === "off" ? esc(s.error) : s.lastSync ? `ซิงก์ล่าสุด ${new Date(s.lastSync).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })}` : ""}</p><div class="gap">${btn("sync", "ซิงก์ตอนนี้")}${btn("auth:pass", "เปลี่ยนรหัสผ่าน")}</div><button class="link" data-a="logout">ออกจากระบบในเครื่องนี้</button>` : `${s.error ? `<p class="down">${esc(s.error)}</p>` : ""}${btn("askLogin", "ล็อกอิน", "ให้ข้อมูลตรงกันทุกเครื่อง", "go")}`}</section>
+  ${s.session && s.role?.owner ? `<div class="quests" style="margin-top:20px"><a href="#/friends"><span>เพื่อนและเนื้อหา<small>ดูว่าใครสมัครแล้ว และเลือกว่าใครเห็นชุดไหน</small></span>${arrow}</a></div>` : ""}
   <section class="sec"><h2>ไฟล์สำรอง</h2><p class="soft small">มีประวัติทั้งหมดและข้อสอบจากชีท เก็บไว้ในที่ส่วนตัว</p><div class="gap">${btn("export", "บันทึกไฟล์สำรอง")}<label class="btn" style="color:var(--ink);font-size:17px">กู้จากไฟล์สำรอง<input type="file" accept=".json,application/json" data-file="backup" hidden></label></div></section>
   <section class="sec"><h2>กติกา</h2><form data-f="rules"><label>เริ่มนับแรงค์<input type="date" name="start" value="${S.start}" required></label><label>ถ้าไม่ได้สอบทั้งสองรอบในสัปดาห์<select name="miss"><option value="0" ${S.settings.missBoth ? "" : "selected"}>ไม่หัก RR</option><option value="10" ${S.settings.missBoth ? "selected" : ""}>หัก 10 RR</option></select></label><label>เทอมที่กำลังเรียน<select name="term">${Array.from({ length: 12 }, (_, i) => i - 3).map(n => `<option value="${n}" ${n === S.settings.term ? "selected" : ""}>${R.termName(n)}</option>`).join("")}</select></label><p class="soft small">พอเปลี่ยนเทอม วิชาของเทอมก่อนจะกลายเป็นของเก่าไว้ทวน แรงค์ไม่เปลี่ยน</p><button>บันทึกกติกา</button></form></section>
   <section class="sec"><h2>ชุดตราแรงค์</h2><p class="soft small">สลับได้ตลอด แรงค์และ RR ไม่เปลี่ยน</p><div class="rk9 two">${[["3d", "ปั้น 3D โลหะ"], ["2d", "ปั้น 3D ลายเส้น"], ["draw", "วาดในเกม"], ["image", "รูปจากโค้ดของคุณ"]].map(([k, t]) => { const on = (S.settings.crest || "3d") === k; return `<button data-a="crest:${k}" aria-pressed="${on}"><span class="trio">${[0, 3, 8].map(i => crest(i, 0, true, k === "draw" ? "" : k)).join("")}</span><b>${t}</b><small>${on ? "✓ ใช้อยู่" : "แตะเพื่อใช้"}</small></button>`; }).join("")}</div></section>
@@ -558,19 +558,19 @@ function settings() {
 }
 
 // ---------- ล็อกอิน ----------
-// โหมด: login, reset (ขออีเมล), link (วางลิงก์จากอีเมล), pass (ตั้งรหัสใหม่), setup (ตั้งรหัสด้วยลิงก์ครั้งเดียว ไม่ใช้อีเมล)
+// โหมด: login, signup (สมัครไอดี), pass (เปลี่ยนรหัส), setup (ตั้งไอดีให้บัญชีเดิมด้วยลิงก์ครั้งเดียว)
 const gated = r => DB.cloudReady && (["pass", "setup"].includes(local.auth?.mode) || (DB.localOnly() && !DB.state.skip && r !== "play" && r !== "cards"));
 const SHOWPW = `<label class="showpw"><input type="checkbox" data-showpw>แสดงรหัสผ่าน</label>`;
 function loginView() {
-  const a = local.auth ||= { mode: "login", email: "" }, mail = `<label>อีเมล<input name="email" type="email" autocomplete="username" required value="${esc(a.email)}"></label>`;
+  const a = local.auth ||= { mode: "login", email: "" }, ID = `autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required value="${esc(DB.idOf(a.email))}"`,
+    make = `<label>ตั้งไอดี ใช้ a-z 0-9 _ ยาว 3-20 ตัว<input name="email" ${ID} minlength="3" maxlength="20" pattern="[A-Za-z0-9_]{3,20}" title="ใช้ a-z 0-9 และ _"></label><label>ตั้งรหัสผ่าน อย่างน้อย 8 ตัว<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></label>${SHOWPW}<p class="soft small">จดไอดีและรหัสผ่านไว้ ระบบนี้ไม่ใช้อีเมล จึงกู้รหัสทางอีเมลไม่ได้</p>`;
   const V = {
-    login: ["ล็อกอินครั้งเดียวต่อเครื่อง แรงค์ การ์ด และชุดทบทวนจะตรงกันทั้งคอมและมือถือ", `${DB.state.google ? `<button class="go" data-a="google">เข้าด้วย Google</button><p class="soft small">เพื่อนใช้ Gmail ที่ได้รับเชิญ</p>` : ""}<form data-f="login">${mail}<label>รหัสผ่าน<input name="password" type="password" autocomplete="current-password" required></label>${SHOWPW}<button ${DB.state.google ? "" : `class="go"`}>ล็อกอิน${DB.state.google ? "ด้วยรหัสผ่าน" : ""}</button></form>`, `<button class="link" data-a="auth:reset">ลืมรหัสผ่าน หรือยังไม่เคยตั้ง</button><button class="link" data-a="skipLogin">เล่นในเครื่องนี้ก่อน ยังไม่ซิงก์</button>`],
-    reset: ["ใส่อีเมลของบัญชี จะส่งลิงก์ตั้งรหัสผ่านไปให้", `<form data-f="reset">${mail}<button class="go">ส่งอีเมล</button></form>`, `<button class="link" data-a="auth:link">มีลิงก์ในอีเมลแล้ว</button><button class="link" data-a="auth:login">กลับไปล็อกอิน</button>`],
-    link: ["เปิดอีเมลฉบับล่าสุดแล้วกดลิงก์ เกมจะเปิดหน้าตั้งรหัสผ่านให้ ตั้งเสร็จแล้วกลับมาล็อกอินที่นี่ด้วยรหัสใหม่ ถ้ากดแล้วหน้าเว็บไม่ขึ้น คัดลอกที่อยู่บนแถบเว็บมาวางในช่องนี้", `<form data-f="link"><label>ลิงก์หรือรหัสจากอีเมล<input name="link" autocomplete="one-time-code" required></label><button class="go">ไปต่อ</button></form>`, `<button class="link" data-a="auth:reset">ขออีเมลใหม่</button><button class="link" data-a="auth:login">ตั้งรหัสแล้ว ไปล็อกอิน</button>`],
-    pass: ["ตั้งรหัสผ่านใหม่ แล้วใช้รหัสนี้ล็อกอินได้ทุกเครื่อง รวมถึงแอปบนหน้าจอโฮม", `<form data-f="pass"><input type="email" autocomplete="username" value="${esc(DB.state.session?.email)}" hidden><label>รหัสผ่านใหม่ อย่างน้อย 8 ตัว<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>${SHOWPW}<button class="go">บันทึกรหัสผ่าน</button></form>`, `<button class="link" data-a="auth:">ไว้ทีหลัง</button>`],
-    setup: ["ตั้งรหัสผ่านที่จำได้ แล้วเกมจะล็อกอินให้เลย ครั้งต่อไปใช้อีเมลกับรหัสนี้ได้ทุกเครื่อง", `<form data-f="setup"><label>รหัสผ่านใหม่ อย่างน้อย 8 ตัว<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></label>${SHOWPW}<button class="go">บันทึกและเข้าเกม</button></form>`, `<button class="link" data-a="auth:login">มีรหัสผ่านแล้ว ไปล็อกอิน</button>`],
+    login: ["ล็อกอินครั้งเดียวต่อเครื่อง แรงค์ การ์ด และชุดทบทวนจะตรงกันทั้งคอมและมือถือ", `${DB.state.google ? `<button class="go" data-a="google">เข้าด้วย Google</button><p class="soft small">เพื่อนใช้ Gmail ที่ได้รับเชิญ</p>` : ""}<form data-f="login"><label>ไอดี<input name="email" ${ID}></label><label>รหัสผ่าน<input name="password" type="password" autocomplete="current-password" required></label>${SHOWPW}<button ${DB.state.google ? "" : `class="go"`}>ล็อกอิน${DB.state.google ? "ด้วยรหัสผ่าน" : ""}</button></form>`, `<button data-a="auth:signup">สมัครไอดีใหม่</button><button class="link" data-a="skipLogin">เล่นในเครื่องนี้ก่อน ยังไม่ซิงก์</button>`],
+    signup: ["ตั้งไอดีกับรหัสผ่านของตัวเอง แรงค์และความคืบหน้าจะเก็บไว้กับไอดีนี้ ใช้ได้ทุกเครื่อง", `<form data-f="signup">${make}<button class="go">สมัครและเข้าเกม</button></form>`, `<button class="link" data-a="auth:login">มีไอดีแล้ว ไปล็อกอิน</button>`],
+    pass: ["ตั้งรหัสผ่านใหม่ แล้วใช้รหัสนี้ล็อกอินได้ทุกเครื่อง รวมถึงแอปบนหน้าจอโฮม", `<form data-f="pass"><input autocomplete="username" value="${esc(DB.idOf(DB.state.session?.email))}" hidden><label>รหัสผ่านใหม่ อย่างน้อย 8 ตัว<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>${SHOWPW}<button class="go">บันทึกรหัสผ่าน</button></form>`, `<button class="link" data-a="auth:">ไว้ทีหลัง</button>`],
+    setup: ["ลิงก์นี้สำหรับเจ้าของบัญชีเดิม ตั้งไอดีกับรหัสผ่าน แล้วแรงค์และข้อมูลเดิมจะอยู่กับไอดีนี้", `<form data-f="setup">${make}<button class="go">บันทึกและเข้าเกม</button></form>`, `<button class="link" data-a="auth:login">ตั้งไอดีแล้ว ไปล็อกอิน</button>`],
   }[a.mode];
-  return `<div class="login"><header>ไต่แรงค์ชีวิต</header>${crest(R.rankAt(S.overall).tier, R.rankAt(S.overall).step)}<h1>${a.mode === "pass" || a.mode === "setup" ? "ตั้งรหัสผ่าน" : "ล็อกอิน"}</h1><p class="soft">${V[0]}</p>${DB.state.error && (a.mode === "login" || a.mode === "setup") ? `<p class="down" role="alert">${esc(DB.state.error)}</p>` : ""}${V[1]}<div class="alt">${V[2]}</div>${installTip()}</div>`;
+  return `<div class="login"><header>ไต่แรงค์ชีวิต</header>${crest(R.rankAt(S.overall).tier, R.rankAt(S.overall).step)}<h1>${{ pass: "ตั้งรหัสผ่าน", setup: "ตั้งไอดีของคุณ", signup: "สมัครไอดี" }[a.mode] || "ล็อกอิน"}</h1><p class="soft">${V[0]}</p>${DB.state.error && a.mode !== "pass" ? `<p class="down" role="alert">${esc(DB.state.error)}</p>` : ""}${V[1]}<div class="alt">${V[2]}</div>${installTip()}</div>`;
 }
 
 // ---------- เพื่อนและเนื้อหา (เฉพาะเจ้าของ) ----------
@@ -580,9 +580,9 @@ function friends() {
   if (!DB.state.role?.owner || DB.localOnly()) { location.replace("#/settings"); return ""; }
   const F = local.friends; if (!F) { loadFriends().catch(e => { local.friends = null; say(e.message); }); return `${back("#/settings", "ตั้งค่า")}<h1>เพื่อนและเนื้อหา</h1><p class="soft">กำลังโหลด</p>`; }
   const name = f => esc(f.email.split("@")[0]);
-  return `${back("#/settings", "ตั้งค่า")}<h1>เพื่อนและเนื้อหา</h1><p class="soft">เฉพาะ Gmail ในรายชื่อนี้ที่เข้าเกมได้ แต่ละคนไม่เห็นแรงค์และประวัติของกัน</p>
-  <section class="sec"><h2>เพื่อน ${F.friends.length} คน</h2>${F.friends.length ? `<ul class="list">${F.friends.map((f, i) => `<li class="row"><span style="overflow-wrap:anywhere">${esc(f.email)}<small>${f.year ? `เภสัชปี ${f.year}` : "ไม่ได้เรียนเภสัช"} · ${f.joined ? "เข้าเกมแล้ว" : "ยังไม่เคยเข้า"}</small></span><button data-a="friendDel:${i}">เอาออก</button></li>`).join("")}</ul>` : ""}
-  <form data-f="friend"><label>Gmail ของเพื่อน<input name="email" type="email" required autocomplete="off"></label><label>ชั้นปี<select name="year">${[1, 2, 3, 4, 5, 6].map(y => `<option value="${y}" ${y === 3 ? "selected" : ""}>เภสัชปี ${y}</option>`).join("")}<option value="">ไม่ได้เรียนเภสัช</option></select></label><button>เชิญ หรือแก้ชั้นปี</button></form></section>
+  return `${back("#/settings", "ตั้งค่า")}<h1>เพื่อนและเนื้อหา</h1><p class="soft">ให้เพื่อนเปิดเกมแล้วกด “สมัครไอดีใหม่” รับได้ 10 ไอดีรวมของคุณ แต่ละคนไม่เห็นแรงค์และประวัติของกัน</p>
+  <section class="sec"><h2>เพื่อน ${F.friends.length} คน</h2>${F.friends.length ? `<ul class="list">${F.friends.map((f, i) => `<li class="row"><span style="overflow-wrap:anywhere">${esc(DB.idOf(f.email))}<small>${f.year ? `เภสัชปี ${f.year}` : "ไม่ได้เรียนเภสัช"} · ${f.joined ? "เข้าเกมแล้ว" : "ยังไม่เคยเข้า"}</small></span><button data-a="friendDel:${i}">เอาออก</button></li>`).join("")}</ul>` : ""}
+  <form data-f="friend"><label>ไอดีของเพื่อน<input name="email" required autocomplete="off" autocapitalize="none" spellcheck="false"></label><label>ชั้นปี<select name="year">${[1, 2, 3, 4, 5, 6].map(y => `<option value="${y}" ${y === 3 ? "selected" : ""}>เภสัชปี ${y}</option>`).join("")}<option value="">ไม่ได้เรียนเภสัช</option></select></label><button>บันทึกชั้นปี</button></form></section>
   ${F.friends.length && F.packs.length ? `<section class="sec"><h2>ใครเห็นชุดไหน</h2><p class="soft small">เนื้อหาเภสัชเปิดให้คนที่เรียนถึงปีนั้นแล้ว ด้านอื่นเปิดให้ทุกคน แตะชื่อเพื่อใส่ข้อยกเว้น แตะซ้ำเพื่อกลับไปใช้กฎ</p>
   ${F.packs.map((p, i) => `<div class="pk"><b>${esc(p.title)}</b><span class="soft small">${p.year === null ? "ทุกคน" : `เภสัชปี ${p.year} ขึ้นไป`}</span><div class="chips">${F.friends.map((f, j) => { const v = sees(F, p, f), x = F.except.some(e => e.pack === p.id && e.email === f.email); return `<button data-a="exc:${i}:${j}" aria-pressed="${v}">${name(f)} ${v ? "เห็น" : "ไม่เห็น"}${x ? " (ยกเว้น)" : ""}</button>`; }).join("")}</div></div>`).join("")}</section>` : ""}`;
 }
@@ -618,7 +618,7 @@ const ACT = {
   auth: m => { DB.state.error = ""; local.auth = m ? { mode: m, email: $("[data-f] [name=email]")?.value || local.auth?.email || "" } : null; render(); $(".login input:not([hidden])")?.focus(); },
   google: async () => { say("กำลังไปที่ Google"); location.assign(await DB.googleUrl()); },
   exc: async (i, j) => { const F = local.friends, p = F.packs[i], f = F.friends[j], cur = F.except.find(e => e.pack === p.id && e.email === f.email); await DB.rpc("pack_except", { p_pack: p.id, p_email: f.email, p_allow: cur ? null : !sees(F, p, f) }); await loadFriends(); },
-  friendDel: async i => { const f = local.friends.friends[i]; if (!confirm(`เอา ${f.email} ออกใช่ไหม เพื่อนจะไม่เห็นเนื้อหาของคุณอีก แรงค์ของเพื่อนยังอยู่`)) return; await DB.rpc("friend_remove", { p_email: f.email }); await loadFriends(); say("เอาออกแล้ว"); },
+  friendDel: async i => { const f = local.friends.friends[i]; if (!confirm(`เอา ${DB.idOf(f.email)} ออกใช่ไหม เพื่อนจะไม่เห็นเนื้อหาของคุณอีก แรงค์ของเพื่อนยังอยู่`)) return; await DB.rpc("friend_remove", { p_email: f.email }); await loadFriends(); say("เอาออกแล้ว"); },
   skipLogin: async () => { await DB.skipLogin(); local.auth = null; render(); }, askLogin: async () => { await DB.skipLogin(false); local.auth = null; render(); },
   did: async (...k) => { const key = k.join(":"); await log("did", { key, off: !!S.did[key] }); render(); },
   crest: async k => { await log("setting", { k: "crest", v: k }); render(); say("เปลี่ยนชุดตราแล้ว"); },
@@ -659,7 +659,7 @@ const FORM = {
   exam: async f => { await log("exam", { eid: crypto.randomUUID(), subject: f.subject.trim(), day: f.day }); render(); say("เพิ่มวันสอบแล้ว"); },
   check: async (f, k) => { await log("check", { area: k, n: S.checks[k].length + 1, note: f.note.trim(), day: W.day }); render(); },
   measure: async (f, k) => { await log("measure", { area: k, label: f.label, value: +f.value, day: W.day }); render(); say("บันทึกแล้ว"); },
-  friend: async f => { await DB.rpc("friend_save", { p_email: f.email, p_year: +f.year || null }); await loadFriends(); say("บันทึกแล้ว ให้เพื่อนเข้าเกมด้วย Google"); },
+  friend: async f => { await DB.rpc("friend_save", { p_email: DB.toEmail(f.email), p_year: +f.year || null }); await loadFriends(); say("บันทึกแล้ว"); },
   own: async (f, k) => {
     const id = k || "x-" + crypto.randomUUID().slice(0, 8), n = k ? S.checks[k].length : 0, goals = [...(k ? LADDER[k].slice(0, n).map(g => g[0]) : []), ...f.goals.split(/\n+/).map(g => g.trim()).filter(Boolean)], name = f.name.trim();
     if (goals.length < 3) throw new Error("ใส่เป้าอย่างน้อย 3 ข้อ"); if (goals.length > 27) throw new Error(`ใส่ได้ไม่เกิน 27 ข้อ ตอนนี้มี ${goals.length} ข้อ`);
@@ -683,15 +683,16 @@ const FORM = {
     if (f.start !== S.start) await log("start", { day: f.start }); if (+f.miss !== S.settings.missBoth) await log("setting", { k: "missBoth", v: +f.miss }); if (+f.term !== S.settings.term) await log("setting", { k: "term", v: +f.term }); render(); say("บันทึกแล้ว"); },
   names: async f => { await log("setting", { k: "tiers", v: TIER_NAMES.map((_, i) => f["t" + i].trim()) }); render(); say("เปลี่ยนชื่อแรงค์แล้ว"); },
   login: async f => { say("กำลังล็อกอิน"); (local.auth ||= { mode: "login" }).email = f.email; try { await DB.login(f.email, f.password); } catch (e) { DB.state.error = e.message; render(); $("#say").textContent = ""; return; } local.auth = null; refresh(); render(); say(DB.state.sync === "ok" ? "ล็อกอินและซิงก์แล้ว" : DB.state.error); },
-  reset: async f => { say("กำลังส่ง"); await DB.sendReset(f.email); local.auth = { mode: "link", email: f.email }; render(); say("ถ้าอีเมลนี้มีบัญชี จะได้รับลิงก์ในไม่กี่นาที"); },
-  link: async f => { await DB.useLink(f.link, local.auth?.email); local.auth = { mode: "pass" }; render(); DB.sync(); },
-  setup: async f => {
-    say("กำลังบันทึก"); let email;
-    try { email = await DB.setupPassword(local.auth.code, f.password); } catch (e) { DB.state.error = e.message; render(); $("#say").textContent = ""; return; }
-    local.auth = { mode: "login", email }; await DB.login(email, f.password); local.auth = null; refresh(); render(); say("ตั้งรหัสผ่านและล็อกอินแล้ว");
-  },
+  signup: f => register(f, id => DB.signup(id, f.password)),
+  setup: f => register(f, id => DB.setupAccount(local.auth.code, id, f.password)),
   pass: async f => { await DB.setPassword(f.password); local.auth = null; render(); say("ตั้งรหัสผ่านแล้ว"); DB.sync(); },
 };
+// สมัคร หรือตั้งไอดีให้บัญชีเดิม แล้วล็อกอินต่อทันที
+async function register(f, create) {
+  const id = f.email.trim().toLowerCase(); local.auth.email = id; say("กำลังบันทึก");
+  try { await create(id); } catch (e) { DB.state.error = e.message; render(); $("#say").textContent = ""; return; }
+  local.auth = { mode: "login", email: id }; await FORM.login({ email: id, password: f.password });
+}
 let busy = false;
 const guard = async f => { if (busy) return; busy = true; try { await f(); } catch (e) { console.error(e); say(e.message || "มีบางอย่างผิดพลาด ลองอีกครั้ง"); } busy = false; };
 document.addEventListener("click", e => { const b = e.target.closest("[data-a]"); if (!b || b.disabled) return; const [a, ...args] = b.dataset.a.split(":"); if (ACT[a]) guard(() => ACT[a](...args)); });
@@ -733,13 +734,7 @@ try {
   // ไฟล์ลองเล่นไฟล์เดียวแนบเนื้อหามาด้วย (tools/make-trial.mjs) เวอร์ชันเว็บไม่มีส่วนนี้
   if (!DB.state.packs.length && globalThis.LIFE_RANK_STARTER) for (const d of globalThis.LIFE_RANK_STARTER) await DB.addPack(d);
   if (!DB.state.events.length && globalThis.LIFE_RANK_DEMO) await DB.restore({ format: "life-rank-backup", events: globalThis.LIFE_RANK_DEMO(globalThis.LIFE_RANK_STARTER), packs: [] });
-  // เปิดลิงก์จากอีเมลแล้วเด้งกลับมาที่เกม: เก็บค่าแล้วลบออกจากแถบที่อยู่ทันที
-  const g = new URLSearchParams(location.search), back = !g.get("error") && /[#&](access_token|error_code)=/.test(location.hash) ? location.hash : ""; let linkErr = "";
-  if (back) {
-    history.replaceState(null, "", location.pathname);
-    if (/error_code=/.test(back)) { local.auth = { mode: "reset", email: "" }; linkErr = "ลิงก์หมดอายุหรือใช้ไปแล้ว ขออีเมลใหม่อีกครั้ง"; }
-    else try { await DB.useLink(back); local.auth = { mode: "pass" }; } catch (e) { linkErr = e.message; }
-  }
+  const g = new URLSearchParams(location.search); let linkErr = "";
   // ลิงก์ตั้งรหัสผ่านครั้งเดียว
   if (location.hash.startsWith("#setup=")) { local.auth = { mode: "setup", code: location.hash.slice(7), email: "" }; history.replaceState(null, "", location.pathname); }
   // กลับมาจาก Google

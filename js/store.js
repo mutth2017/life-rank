@@ -62,7 +62,7 @@ const authCall = async (path, body, access, method = "POST") => {
 const toSession = j => ({ access: j.access_token, refresh: j.refresh_token, exp: Date.now() + j.expires_in * 1000, email: j.user?.email, uid: j.user?.id });
 const keep = async s => { await kvSet("session", s); state.session = s; return s; };
 async function token(grant, body) {
-  const wrong = grant === "password" ? "อีเมลหรือรหัสผ่านไม่ถูกต้อง ถ้ายังไม่เคยตั้งรหัสเองหรือจำไม่ได้ กด “ลืมรหัสผ่าน” ข้างล่าง" : "การล็อกอินหมดอายุ ล็อกอินใหม่อีกครั้ง";
+  const wrong = grant === "password" ? "ไอดีหรือรหัสผ่านไม่ถูกต้อง ถ้ายังไม่มีไอดี กด “สมัครไอดีใหม่” ข้างล่าง" : "การล็อกอินหมดอายุ ล็อกอินใหม่อีกครั้ง";
   const [r, j] = await authCall(`token?grant_type=${grant}`, body);
   if (!r.ok) { if (r.status === 400 || r.status === 401 || r.status === 403) throw new AuthError(wrong); throw new Error(r.status === 429 ? "ลองบ่อยเกินไป รอสักครู่แล้วลองใหม่" : "ระบบล็อกอินไม่ตอบ (" + r.status + ")"); }
   return toSession(j);
@@ -74,7 +74,7 @@ async function adopt(s) {
   await kvSet("owner", s.uid); state.error = "";
   return keep(s);
 }
-export async function login(email, password) { await adopt(await token("password", { email: email.trim(), password })); return sync(); }
+export async function login(email, password) { await adopt(await token("password", { email: toEmail(email), password })); return sync(); }
 // ---------- เข้าด้วย Google (PKCE: รหัสที่กลับมาทางที่อยู่ใช้ได้กับเครื่องที่กดเท่านั้น) ----------
 const b64 = a => btoa(String.fromCharCode(...a)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 // ถามก่อนว่าเปิดใช้ Google ไว้หรือยัง ถ้ายังจะไม่แสดงปุ่ม
@@ -100,37 +100,30 @@ export async function finishGoogle(code) {
 export const rpc = (name, body = {}) => api("rpc/" + name, { method: "POST", body: JSON.stringify(body) });
 
 export async function skipLogin(v = true) { await kvSet("skipLogin", v); state.skip = v; }
-// ลืมรหัสผ่าน: ส่งอีเมลที่มีลิงก์ แล้วตั้งรหัสใหม่ ไม่บอกว่าอีเมลนี้มีบัญชีหรือไม่
-export async function sendReset(email) {
-  const [r, j] = await authCall("recover?redirect_to=" + encodeURIComponent(location.origin + location.pathname), { email: email.trim() });
-  if (!r.ok) throw new Error(r.status === 429 ? "ขออีเมลบ่อยเกินไป รอสักพักแล้วลองใหม่" : `ส่งอีเมลไม่ได้ (${r.status}) ${j.msg || j.error_description || ""}`);
-}
-// รับลิงก์จากอีเมล (วางมา หรือเปิดแล้วเด้งกลับมาที่เกม) หรือรหัสตัวเลขในอีเมล
-export async function useLink(text, email) {
-  const t = text.trim(), bad = new Error("ลิงก์หรือรหัสนี้ใช้ไม่ได้หรือหมดอายุแล้ว ขออีเมลใหม่อีกครั้ง");
-  const q = new URLSearchParams(t.replace(/^[^?#]*/, "").replace(/[?#]/g, "&"));
-  if (q.get("access_token")) {
-    const [r, user] = await authCall("user", null, q.get("access_token"), "GET"); if (!r.ok) throw bad;
-    return adopt(toSession({ access_token: q.get("access_token"), refresh_token: q.get("refresh_token"), expires_in: +q.get("expires_in") || 3600, user }));
-  }
-  const hash = q.get("token_hash") || q.get("token"), body = hash ? { type: q.get("type") || "recovery", token_hash: hash } : /^\d{6,10}$/.test(t) && email ? { type: "recovery", email: email.trim(), token: t } : null;
-  if (!body) throw bad;
-  const [r, j] = await authCall("verify", body); if (!r.ok || !j.access_token) throw bad;
-  return adopt(toSession(j));
-}
 export async function setPassword(password) {
   if (state.session.exp < Date.now() + 60000) await keep(await token("refresh_token", { refresh_token: state.session.refresh }));
   const [r, j] = await authCall("user", { password }, state.session.access, "PUT");
   if (!r.ok) throw new Error(j.error_code === "same_password" ? "รหัสนี้เป็นรหัสเดิม ใช้ล็อกอินได้เลย" : j.error_code === "weak_password" ? "รหัสผ่านเดาง่ายเกินไป ลองให้ยาวขึ้น" : `ตั้งรหัสผ่านไม่ได้ (${r.status}) ${j.msg || ""}`);
 }
-// ตั้งรหัสผ่านด้วยรหัสจากลิงก์ครั้งเดียว ไม่ผ่านอีเมล (supabase/functions/set-password) คืนอีเมลของบัญชี
-export async function setupPassword(code, password) {
-  const r = await fetch(`${base}/functions/v1/set-password`, { method: "POST", headers: { apikey: key, "Content-Type": "application/json" }, body: JSON.stringify({ code, password }) })
+// ---------- ไอดี ----------
+// ไม่ใช้อีเมล: ในระบบล็อกอินเก็บไอดีเป็น <ไอดี>@id.life-rank.invalid ซึ่งไม่มีกล่องจดหมายจริง
+const DOMAIN = "@id.life-rank.invalid";
+export const toEmail = x => { const v = x.trim().toLowerCase(); return v.includes("@") ? v : v + DOMAIN; };
+export const idOf = email => (email || "").replace(DOMAIN, "");
+const FAIL = { id: "ไอดีใช้ได้เฉพาะ a-z 0-9 และ _ ยาว 3-20 ตัว", taken: "ไอดีนี้มีคนใช้แล้ว ลองชื่ออื่น", full: "ตอนนี้ครบ 10 ไอดีแล้ว ยังสมัครเพิ่มไม่ได้", code: "ลิงก์นี้ใช้ไปแล้วหรือหมดอายุ ถ้าเคยตั้งไอดีแล้วให้ล็อกอินได้เลย", password: "รหัสผ่านต้องยาว 8 ตัวขึ้นไป และไม่ยาวเกินไป", weak: "รหัสผ่านเดาง่ายเกินไป ลองให้ยาวขึ้น" };
+async function account(fn, body) {
+  const r = await fetch(`${base}/functions/v1/${fn}`, { method: "POST", headers: { apikey: key, "Content-Type": "application/json" }, body: JSON.stringify(body) })
     .catch(() => { throw new TypeError("ต่ออินเทอร์เน็ตไม่ได้ ลองใหม่อีกครั้ง"); });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error({ code: "ลิงก์นี้ใช้ไปแล้วหรือหมดอายุ ถ้าเคยตั้งรหัสแล้วให้ล็อกอินได้เลย", password: "รหัสผ่านต้องยาว 8 ตัวขึ้นไป และไม่ยาวเกินไป", weak: "รหัสผ่านเดาง่ายเกินไป ลองให้ยาวขึ้น" }[j.error] || `ตั้งรหัสผ่านไม่ได้ (${r.status}) ลองใหม่อีกครั้ง`);
-  return j.email;
+  if (!r.ok) throw new Error(FAIL[j.error] || `ระบบไม่ตอบ (${r.status}) ลองใหม่อีกครั้ง`);
 }
+// สมัครไอดีใหม่ (supabase/functions/signup)
+export async function signup(id, password) {
+  if (await kvGet("owner")) throw new Error("เครื่องนี้มีข้อมูลของไอดีอื่นอยู่แล้ว ให้ล็อกอินด้วยไอดีเดิม หรือสมัครจากเครื่องอื่น");
+  await account("signup", { id, password });
+}
+// ตั้งไอดีและรหัสให้บัญชีเดิมด้วยลิงก์ครั้งเดียว (supabase/functions/set-password)
+export const setupAccount = (code, id, password) => account("set-password", { code, id, password });
 export async function logout() { state.session = null; await kvSet("session", null); state.role = null; await kvSet("role", null); await skipLogin(false); state.sync = "local"; onChange(); }
 async function api(path, opt = {}) {
   if (state.session.exp < Date.now() + 60000) await keep(await token("refresh_token", { refresh_token: state.session.refresh }));
