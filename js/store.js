@@ -123,6 +123,14 @@ export async function setPassword(password) {
   const [r, j] = await authCall("user", { password }, state.session.access, "PUT");
   if (!r.ok) throw new Error(j.error_code === "same_password" ? "รหัสนี้เป็นรหัสเดิม ใช้ล็อกอินได้เลย" : j.error_code === "weak_password" ? "รหัสผ่านเดาง่ายเกินไป ลองให้ยาวขึ้น" : `ตั้งรหัสผ่านไม่ได้ (${r.status}) ${j.msg || ""}`);
 }
+// ตั้งรหัสผ่านด้วยรหัสจากลิงก์ครั้งเดียว ไม่ผ่านอีเมล (supabase/functions/set-password) คืนอีเมลของบัญชี
+export async function setupPassword(code, password) {
+  const r = await fetch(`${base}/functions/v1/set-password`, { method: "POST", headers: { apikey: key, "Content-Type": "application/json" }, body: JSON.stringify({ code, password }) })
+    .catch(() => { throw new TypeError("ต่ออินเทอร์เน็ตไม่ได้ ลองใหม่อีกครั้ง"); });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error({ code: "ลิงก์นี้ใช้ไปแล้วหรือหมดอายุ ถ้าเคยตั้งรหัสแล้วให้ล็อกอินได้เลย", password: "รหัสผ่านต้องยาว 8 ตัวขึ้นไป และไม่ยาวเกินไป", weak: "รหัสผ่านเดาง่ายเกินไป ลองให้ยาวขึ้น" }[j.error] || `ตั้งรหัสผ่านไม่ได้ (${r.status}) ลองใหม่อีกครั้ง`);
+  return j.email;
+}
 export async function logout() { state.session = null; await kvSet("session", null); state.role = null; await kvSet("role", null); await skipLogin(false); state.sync = "local"; onChange(); }
 async function api(path, opt = {}) {
   if (state.session.exp < Date.now() + 60000) await keep(await token("refresh_token", { refresh_token: state.session.refresh }));

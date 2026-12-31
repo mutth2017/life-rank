@@ -558,8 +558,8 @@ function settings() {
 }
 
 // ---------- ล็อกอิน ----------
-// โหมด: login, reset (ขออีเมล), link (วางลิงก์จากอีเมล), pass (ตั้งรหัสใหม่)
-const gated = r => DB.cloudReady && (local.auth?.mode === "pass" || (DB.localOnly() && !DB.state.skip && r !== "play" && r !== "cards"));
+// โหมด: login, reset (ขออีเมล), link (วางลิงก์จากอีเมล), pass (ตั้งรหัสใหม่), setup (ตั้งรหัสด้วยลิงก์ครั้งเดียว ไม่ใช้อีเมล)
+const gated = r => DB.cloudReady && (["pass", "setup"].includes(local.auth?.mode) || (DB.localOnly() && !DB.state.skip && r !== "play" && r !== "cards"));
 const SHOWPW = `<label class="showpw"><input type="checkbox" data-showpw>แสดงรหัสผ่าน</label>`;
 function loginView() {
   const a = local.auth ||= { mode: "login", email: "" }, mail = `<label>อีเมล<input name="email" type="email" autocomplete="username" required value="${esc(a.email)}"></label>`;
@@ -568,8 +568,9 @@ function loginView() {
     reset: ["ใส่อีเมลของบัญชี จะส่งลิงก์ตั้งรหัสผ่านไปให้", `<form data-f="reset">${mail}<button class="go">ส่งอีเมล</button></form>`, `<button class="link" data-a="auth:link">มีลิงก์ในอีเมลแล้ว</button><button class="link" data-a="auth:login">กลับไปล็อกอิน</button>`],
     link: ["เปิดอีเมลฉบับล่าสุดแล้วกดลิงก์ เกมจะเปิดหน้าตั้งรหัสผ่านให้ ตั้งเสร็จแล้วกลับมาล็อกอินที่นี่ด้วยรหัสใหม่ ถ้ากดแล้วหน้าเว็บไม่ขึ้น คัดลอกที่อยู่บนแถบเว็บมาวางในช่องนี้", `<form data-f="link"><label>ลิงก์หรือรหัสจากอีเมล<input name="link" autocomplete="one-time-code" required></label><button class="go">ไปต่อ</button></form>`, `<button class="link" data-a="auth:reset">ขออีเมลใหม่</button><button class="link" data-a="auth:login">ตั้งรหัสแล้ว ไปล็อกอิน</button>`],
     pass: ["ตั้งรหัสผ่านใหม่ แล้วใช้รหัสนี้ล็อกอินได้ทุกเครื่อง รวมถึงแอปบนหน้าจอโฮม", `<form data-f="pass"><input type="email" autocomplete="username" value="${esc(DB.state.session?.email)}" hidden><label>รหัสผ่านใหม่ อย่างน้อย 8 ตัว<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>${SHOWPW}<button class="go">บันทึกรหัสผ่าน</button></form>`, `<button class="link" data-a="auth:">ไว้ทีหลัง</button>`],
+    setup: ["ตั้งรหัสผ่านที่จำได้ แล้วเกมจะล็อกอินให้เลย ครั้งต่อไปใช้อีเมลกับรหัสนี้ได้ทุกเครื่อง", `<form data-f="setup"><label>รหัสผ่านใหม่ อย่างน้อย 8 ตัว<input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="72" required></label>${SHOWPW}<button class="go">บันทึกและเข้าเกม</button></form>`, `<button class="link" data-a="auth:login">มีรหัสผ่านแล้ว ไปล็อกอิน</button>`],
   }[a.mode];
-  return `<div class="login"><header>ไต่แรงค์ชีวิต</header>${crest(R.rankAt(S.overall).tier, R.rankAt(S.overall).step)}<h1>${a.mode === "pass" ? "ตั้งรหัสผ่าน" : "ล็อกอิน"}</h1><p class="soft">${V[0]}</p>${DB.state.error && a.mode === "login" ? `<p class="down" role="alert">${esc(DB.state.error)}</p>` : ""}${V[1]}<div class="alt">${V[2]}</div>${installTip()}</div>`;
+  return `<div class="login"><header>ไต่แรงค์ชีวิต</header>${crest(R.rankAt(S.overall).tier, R.rankAt(S.overall).step)}<h1>${a.mode === "pass" || a.mode === "setup" ? "ตั้งรหัสผ่าน" : "ล็อกอิน"}</h1><p class="soft">${V[0]}</p>${DB.state.error && (a.mode === "login" || a.mode === "setup") ? `<p class="down" role="alert">${esc(DB.state.error)}</p>` : ""}${V[1]}<div class="alt">${V[2]}</div>${installTip()}</div>`;
 }
 
 // ---------- เพื่อนและเนื้อหา (เฉพาะเจ้าของ) ----------
@@ -684,6 +685,11 @@ const FORM = {
   login: async f => { say("กำลังล็อกอิน"); (local.auth ||= { mode: "login" }).email = f.email; try { await DB.login(f.email, f.password); } catch (e) { DB.state.error = e.message; render(); $("#say").textContent = ""; return; } local.auth = null; refresh(); render(); say(DB.state.sync === "ok" ? "ล็อกอินและซิงก์แล้ว" : DB.state.error); },
   reset: async f => { say("กำลังส่ง"); await DB.sendReset(f.email); local.auth = { mode: "link", email: f.email }; render(); say("ถ้าอีเมลนี้มีบัญชี จะได้รับลิงก์ในไม่กี่นาที"); },
   link: async f => { await DB.useLink(f.link, local.auth?.email); local.auth = { mode: "pass" }; render(); DB.sync(); },
+  setup: async f => {
+    say("กำลังบันทึก"); let email;
+    try { email = await DB.setupPassword(local.auth.code, f.password); } catch (e) { DB.state.error = e.message; render(); $("#say").textContent = ""; return; }
+    local.auth = { mode: "login", email }; await DB.login(email, f.password); local.auth = null; refresh(); render(); say("ตั้งรหัสผ่านและล็อกอินแล้ว");
+  },
   pass: async f => { await DB.setPassword(f.password); local.auth = null; render(); say("ตั้งรหัสผ่านแล้ว"); DB.sync(); },
 };
 let busy = false;
@@ -714,7 +720,7 @@ function hover(e) {
   let t = f.querySelector(".tip"); if (!t) { t = document.createElement("div"); t.className = "tip"; f.append(t); }
   t.textContent = `${D(p[0])} · ${R.rankName(p[1])} ${Math.floor(p[1] % 100)} RR${(e => e ? ` · ควรได้ ${R.rankName(e[1])}` : "")(E.filter(q => X(q[0]) <= x).at(-1))}`; t.style.left = Math.max(80, Math.min(b.width - 80, X(p[0]) / w * b.width)) + "px";
 }
-addEventListener("hashchange", () => { if (!S) return; if (local.cards && !location.hash.startsWith("#/cards")) { saveCards().then(() => { local.cards = null; }); } if (!location.hash.startsWith("#/play")) local.result = null; render(); });
+addEventListener("hashchange", () => { if (location.hash.startsWith("#setup=")) return location.reload(); if (!S) return; if (local.cards && !location.hash.startsWith("#/cards")) { saveCards().then(() => { local.cards = null; }); } if (!location.hash.startsWith("#/play")) local.result = null; render(); });
 // ซิงก์เสร็จ: วาดใหม่เฉพาะตอนที่ไม่ได้พิมพ์หรือทำข้อสอบอยู่
 const quiet = () => { if (!S) return; refresh(); if (DB.state.fresh.length) { const n = DB.state.fresh.splice(0); say(n.length > 1 ? `มีเนื้อหาใหม่ ${n.length} ชุด` : `มีเนื้อหาใหม่: ${n[0].data.title || n[0].id}`); } const r = location.hash; if (!/^#\/(play|cards|progress|plan|prime|crit|own)/.test(r) && !local.pack && !document.activeElement?.matches("input,textarea,select")) render(); };
 DB.subscribe(quiet);
@@ -734,6 +740,8 @@ try {
     if (/error_code=/.test(back)) { local.auth = { mode: "reset", email: "" }; linkErr = "ลิงก์หมดอายุหรือใช้ไปแล้ว ขออีเมลใหม่อีกครั้ง"; }
     else try { await DB.useLink(back); local.auth = { mode: "pass" }; } catch (e) { linkErr = e.message; }
   }
+  // ลิงก์ตั้งรหัสผ่านครั้งเดียว
+  if (location.hash.startsWith("#setup=")) { local.auth = { mode: "setup", code: location.hash.slice(7), email: "" }; history.replaceState(null, "", location.pathname); }
   // กลับมาจาก Google
   if (g.get("code") || g.get("error")) {
     history.replaceState(null, "", location.pathname);
