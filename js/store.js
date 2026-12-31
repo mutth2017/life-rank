@@ -62,8 +62,9 @@ const authCall = async (path, body, access, method = "POST") => {
 const toSession = j => ({ access: j.access_token, refresh: j.refresh_token, exp: Date.now() + j.expires_in * 1000, email: j.user?.email, uid: j.user?.id });
 const keep = async s => { await kvSet("session", s); state.session = s; return s; };
 async function token(grant, body) {
+  const wrong = grant === "password" ? "อีเมลหรือรหัสผ่านไม่ถูกต้อง ถ้ายังไม่เคยตั้งรหัสเองหรือจำไม่ได้ กด “ลืมรหัสผ่าน” ข้างล่าง" : "การล็อกอินหมดอายุ ล็อกอินใหม่อีกครั้ง";
   const [r, j] = await authCall(`token?grant_type=${grant}`, body);
-  if (!r.ok) { if (r.status === 400 || r.status === 401 || r.status === 403) throw new AuthError("อีเมลหรือรหัสผ่านไม่ถูกต้อง"); throw new Error(r.status === 429 ? "ลองบ่อยเกินไป รอสักครู่แล้วลองใหม่" : "ระบบล็อกอินไม่ตอบ (" + r.status + ")"); }
+  if (!r.ok) { if (r.status === 400 || r.status === 401 || r.status === 403) throw new AuthError(wrong); throw new Error(r.status === 429 ? "ลองบ่อยเกินไป รอสักครู่แล้วลองใหม่" : "ระบบล็อกอินไม่ตอบ (" + r.status + ")"); }
   return toSession(j);
 }
 // ใช้บัญชีนี้กับเครื่องนี้ ถ้าเครื่องมีข้อมูลของอีกบัญชีอยู่จะไม่รวมให้

@@ -560,13 +560,14 @@ function settings() {
 // ---------- ล็อกอิน ----------
 // โหมด: login, reset (ขออีเมล), link (วางลิงก์จากอีเมล), pass (ตั้งรหัสใหม่)
 const gated = r => DB.cloudReady && (local.auth?.mode === "pass" || (DB.localOnly() && !DB.state.skip && r !== "play" && r !== "cards"));
+const SHOWPW = `<label class="showpw"><input type="checkbox" data-showpw>แสดงรหัสผ่าน</label>`;
 function loginView() {
   const a = local.auth ||= { mode: "login", email: "" }, mail = `<label>อีเมล<input name="email" type="email" autocomplete="username" required value="${esc(a.email)}"></label>`;
   const V = {
-    login: ["ล็อกอินครั้งเดียวต่อเครื่อง แรงค์ การ์ด และชุดทบทวนจะตรงกันทั้งคอมและมือถือ", `${DB.state.google ? `<button class="go" data-a="google">เข้าด้วย Google</button><p class="soft small">เพื่อนใช้ Gmail ที่ได้รับเชิญ</p>` : ""}<form data-f="login">${mail}<label>รหัสผ่าน<input name="password" type="password" autocomplete="current-password" required></label><button ${DB.state.google ? "" : `class="go"`}>ล็อกอิน${DB.state.google ? "ด้วยรหัสผ่าน" : ""}</button></form>`, `<button class="link" data-a="auth:reset">ลืมรหัสผ่าน หรือยังไม่เคยตั้ง</button><button class="link" data-a="skipLogin">เล่นในเครื่องนี้ก่อน ยังไม่ซิงก์</button>`],
+    login: ["ล็อกอินครั้งเดียวต่อเครื่อง แรงค์ การ์ด และชุดทบทวนจะตรงกันทั้งคอมและมือถือ", `${DB.state.google ? `<button class="go" data-a="google">เข้าด้วย Google</button><p class="soft small">เพื่อนใช้ Gmail ที่ได้รับเชิญ</p>` : ""}<form data-f="login">${mail}<label>รหัสผ่าน<input name="password" type="password" autocomplete="current-password" required></label>${SHOWPW}<button ${DB.state.google ? "" : `class="go"`}>ล็อกอิน${DB.state.google ? "ด้วยรหัสผ่าน" : ""}</button></form>`, `<button class="link" data-a="auth:reset">ลืมรหัสผ่าน หรือยังไม่เคยตั้ง</button><button class="link" data-a="skipLogin">เล่นในเครื่องนี้ก่อน ยังไม่ซิงก์</button>`],
     reset: ["ใส่อีเมลของบัญชี จะส่งลิงก์ตั้งรหัสผ่านไปให้", `<form data-f="reset">${mail}<button class="go">ส่งอีเมล</button></form>`, `<button class="link" data-a="auth:link">มีลิงก์ในอีเมลแล้ว</button><button class="link" data-a="auth:login">กลับไปล็อกอิน</button>`],
-    link: ["เปิดอีเมล กดค้างที่ลิงก์ (บนคอมคลิกขวา) แล้วคัดลอกมาวางที่นี่ ลิงก์ใช้ได้ครั้งเดียว ถ้าเผลอกดเปิดแล้วหน้าเว็บไม่ขึ้น ให้คัดลอกที่อยู่บนแถบเว็บมาวางแทน", `<form data-f="link"><label>ลิงก์หรือรหัสจากอีเมล<input name="link" autocomplete="one-time-code" required></label><button class="go">ไปต่อ</button></form>`, `<button class="link" data-a="auth:reset">ขออีเมลใหม่</button><button class="link" data-a="auth:login">กลับไปล็อกอิน</button>`],
-    pass: ["ตั้งรหัสผ่านใหม่ แล้วใช้รหัสนี้ล็อกอินที่เครื่องอื่นได้เลย", `<form data-f="pass"><input type="email" autocomplete="username" value="${esc(DB.state.session?.email)}" hidden><label>รหัสผ่านใหม่ อย่างน้อย 8 ตัว<input name="password" type="password" autocomplete="new-password" minlength="8" required></label><button class="go">บันทึกรหัสผ่าน</button></form>`, `<button class="link" data-a="auth:">ไว้ทีหลัง</button>`],
+    link: ["เปิดอีเมลฉบับล่าสุดแล้วกดลิงก์ เกมจะเปิดหน้าตั้งรหัสผ่านให้ ตั้งเสร็จแล้วกลับมาล็อกอินที่นี่ด้วยรหัสใหม่ ถ้ากดแล้วหน้าเว็บไม่ขึ้น คัดลอกที่อยู่บนแถบเว็บมาวางในช่องนี้", `<form data-f="link"><label>ลิงก์หรือรหัสจากอีเมล<input name="link" autocomplete="one-time-code" required></label><button class="go">ไปต่อ</button></form>`, `<button class="link" data-a="auth:reset">ขออีเมลใหม่</button><button class="link" data-a="auth:login">ตั้งรหัสแล้ว ไปล็อกอิน</button>`],
+    pass: ["ตั้งรหัสผ่านใหม่ แล้วใช้รหัสนี้ล็อกอินได้ทุกเครื่อง รวมถึงแอปบนหน้าจอโฮม", `<form data-f="pass"><input type="email" autocomplete="username" value="${esc(DB.state.session?.email)}" hidden><label>รหัสผ่านใหม่ อย่างน้อย 8 ตัว<input name="password" type="password" autocomplete="new-password" minlength="8" required></label>${SHOWPW}<button class="go">บันทึกรหัสผ่าน</button></form>`, `<button class="link" data-a="auth:">ไว้ทีหลัง</button>`],
   }[a.mode];
   return `<div class="login"><header>ไต่แรงค์ชีวิต</header>${crest(R.rankAt(S.overall).tier, R.rankAt(S.overall).step)}<h1>${a.mode === "pass" ? "ตั้งรหัสผ่าน" : "ล็อกอิน"}</h1><p class="soft">${V[0]}</p>${DB.state.error && a.mode === "login" ? `<p class="down" role="alert">${esc(DB.state.error)}</p>` : ""}${V[1]}<div class="alt">${V[2]}</div>${installTip()}</div>`;
 }
@@ -613,7 +614,7 @@ const topicHref = (r, id) => `#/${r}/${encodeURIComponent(id)}`;
 const homeArg = L => L.topic ? "topic:" + esc(L.topic) : L.area || "";
 const home4 = (a, ...id) => a === "topic" ? topicHref("review", id.join(":")) : a && a !== "pharm" ? "#/area/" + a : "#/pharm";
 const ACT = {
-  auth: m => { local.auth = m ? { mode: m, email: $("[data-f] [name=email]")?.value || local.auth?.email || "" } : null; render(); $(".login input:not([hidden])")?.focus(); },
+  auth: m => { DB.state.error = ""; local.auth = m ? { mode: m, email: $("[data-f] [name=email]")?.value || local.auth?.email || "" } : null; render(); $(".login input:not([hidden])")?.focus(); },
   google: async () => { say("กำลังไปที่ Google"); location.assign(await DB.googleUrl()); },
   exc: async (i, j) => { const F = local.friends, p = F.packs[i], f = F.friends[j], cur = F.except.find(e => e.pack === p.id && e.email === f.email); await DB.rpc("pack_except", { p_pack: p.id, p_email: f.email, p_allow: cur ? null : !sees(F, p, f) }); await loadFriends(); },
   friendDel: async i => { const f = local.friends.friends[i]; if (!confirm(`เอา ${f.email} ออกใช่ไหม เพื่อนจะไม่เห็นเนื้อหาของคุณอีก แรงค์ของเพื่อนยังอยู่`)) return; await DB.rpc("friend_remove", { p_email: f.email }); await loadFriends(); say("เอาออกแล้ว"); },
@@ -680,7 +681,7 @@ const FORM = {
     }
     if (f.start !== S.start) await log("start", { day: f.start }); if (+f.miss !== S.settings.missBoth) await log("setting", { k: "missBoth", v: +f.miss }); if (+f.term !== S.settings.term) await log("setting", { k: "term", v: +f.term }); render(); say("บันทึกแล้ว"); },
   names: async f => { await log("setting", { k: "tiers", v: TIER_NAMES.map((_, i) => f["t" + i].trim()) }); render(); say("เปลี่ยนชื่อแรงค์แล้ว"); },
-  login: async f => { say("กำลังล็อกอิน"); (local.auth ||= { mode: "login" }).email = f.email; await DB.login(f.email, f.password); local.auth = null; refresh(); render(); say(DB.state.sync === "ok" ? "ล็อกอินและซิงก์แล้ว" : DB.state.error); },
+  login: async f => { say("กำลังล็อกอิน"); (local.auth ||= { mode: "login" }).email = f.email; try { await DB.login(f.email, f.password); } catch (e) { DB.state.error = e.message; render(); $("#say").textContent = ""; return; } local.auth = null; refresh(); render(); say(DB.state.sync === "ok" ? "ล็อกอินและซิงก์แล้ว" : DB.state.error); },
   reset: async f => { say("กำลังส่ง"); await DB.sendReset(f.email); local.auth = { mode: "link", email: f.email }; render(); say("ถ้าอีเมลนี้มีบัญชี จะได้รับลิงก์ในไม่กี่นาที"); },
   link: async f => { await DB.useLink(f.link, local.auth?.email); local.auth = { mode: "pass" }; render(); DB.sync(); },
   pass: async f => { await DB.setPassword(f.password); local.auth = null; render(); say("ตั้งรหัสผ่านแล้ว"); DB.sync(); },
@@ -689,7 +690,7 @@ let busy = false;
 const guard = async f => { if (busy) return; busy = true; try { await f(); } catch (e) { console.error(e); say(e.message || "มีบางอย่างผิดพลาด ลองอีกครั้ง"); } busy = false; };
 document.addEventListener("click", e => { const b = e.target.closest("[data-a]"); if (!b || b.disabled) return; const [a, ...args] = b.dataset.a.split(":"); if (ACT[a]) guard(() => ACT[a](...args)); });
 document.addEventListener("submit", e => { const f = e.target.closest("[data-f]"); if (!f) return; e.preventDefault(); const d = Object.fromEntries(new FormData(f)); guard(() => FORM[f.dataset.f](d, f.dataset.k)); });
-document.addEventListener("input", e => { if (e.target.matches("[data-vw]")) { local.vw = +e.target.value; $("#vs").innerHTML = levelsView(); } });
+document.addEventListener("input", e => { if (e.target.matches("[data-showpw]")) e.target.form.password.type = e.target.checked ? "text" : "password"; if (e.target.matches("[data-vw]")) { local.vw = +e.target.value; $("#vs").innerHTML = levelsView(); } });
 document.addEventListener("change", e => {
   const i = e.target.closest("[data-file]"); if (!i?.files[0]) return; const file = i.files[0];
   guard(async () => {
