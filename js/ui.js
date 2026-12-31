@@ -6,6 +6,7 @@ import { bust, crest, gem, gateCrest, flourish, setCrestSet } from "./art.js";
 import { textToPack } from "./textimport.js";
 import { fromMira, isMira } from "./mira.js";
 import * as T from "./steady.js";
+import * as X from "./stats.js";
 
 const $ = s => document.querySelector(s), app = $("#app");
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
@@ -354,13 +355,13 @@ function prime() {
   const on = local.areas ||= [...S.on], same = on.length === S.on.length, c = same ? S.credits : R.spread(on), first = isNew();
   const top = Object.fromEntries(partsOf(on).map(([, p]) => [p, 1])), cur = lit(S.pos, on);
   const line = k => { const n = S.checks[k].length, cap = k === "pharm" ? 8 : R.scoreCap(S, k, W.day), t = Math.floor(S.pos[k] / 300) + 1; if (k === "pharm") return S.pharm.tier < 8 ? `ต่อไป ด่าน ${TIERS[S.pharm.tier + 1]} สอบในเกม` : "ถึงร่างไพรม์แล้ว"; return t > 8 ? "ถึงร่างไพรม์แล้ว" : `ต่อไป ${TIERS[t]}: ${cap < t && needText(k, t) || (LADDER[k][t * 3 - 1] || LADDER[k][n] || ["เพิ่มเป้าต่อไป"])[0]}`; };
-  return `${first ? "" : back("#/progress", "จัดอันดับ")}<h1>ร่างไพรม์ของฉัน</h1><p class="soft">ทุกคนเริ่มที่ ${TIERS[0]} I และมี ${TIERS[8]} เป็นร่างไพรม์เหมือนกัน ต่างกันที่ด้านที่เลือกและเกณฑ์ของแต่ละด้าน</p>
+  return `${first ? "" : back("#/rank", "รายละเอียดแรงค์")}<h1>ร่างไพรม์ของฉัน</h1><p class="soft">ทุกคนเริ่มที่ ${TIERS[0]} I และมี ${TIERS[8]} เป็นร่างไพรม์เหมือนกัน ต่างกันที่ด้านที่เลือกและเกณฑ์ของแต่ละด้าน</p>
   <div class="pb"><div>${bust(cur, cur, tint(on))}<span class="soft small">ตอนนี้</span><b class="rk">${R.rankName(S.overall)}</b></div><div>${bust(top, top, tint(on))}<span class="soft small">ร่างไพรม์</span><b class="rk">${TIERS[8]}</b></div></div>
   <section class="sec"><div class="row"><h2>ด้านที่พัฒนา ${on.length} ด้าน</h2><span class="soft small">หน่วยกิต</span></div>
   ${S.all.map(k => { const yes = on.includes(k); return `<div class="prow ${yes ? "" : "off"}" style="--c:${AREAS[k].color}"><button data-a="areaOn:${k}" role="switch" aria-checked="${yes}" aria-label="${AREAS[k].name}" ${k === "pharm" ? "disabled" : ""}><i></i></button><span><b>${AREAS[k].name}</b><small>${yes ? `${R.rankName(S.pos[k])}<br>${esc(line(k))}` : "ไม่ได้เลือก"}</small></span><output>${yes ? c[k] : ""}</output></div>`; }).join("")}
   <div class="gap"><a class="btn" href="#/own">+ เพิ่มด้านของฉันเอง</a></div>
   ${same && !first ? "" : `<div class="gap"><button class="go" data-a="saveAreas">${first ? "เริ่มเล่น" : "ใช้ด้านเหล่านี้"}</button></div>`}
-  <p class="soft small" style="margin-top:10px">ด้านที่ปิดจะไม่แสดงและไม่ถ่วงแรงค์รวม หน่วยกิตแบ่งใหม่ให้ครบ ${CREDIT_SUM} แล้วปรับเองได้ในหน้าจัดอันดับ เปิดกลับมาเมื่อไร แรงค์เดิมของด้านนั้นยังอยู่</p></section>`;
+  <p class="soft small" style="margin-top:10px">ด้านที่ปิดจะไม่แสดงและไม่ถ่วงแรงค์รวม หน่วยกิตแบ่งใหม่ให้ครบ ${CREDIT_SUM} แล้วปรับเองได้ในหน้ารายละเอียดแรงค์ เปิดกลับมาเมื่อไร แรงค์เดิมของด้านนั้นยังอยู่</p></section>`;
 }
 // ---------- เพิ่มหรือแก้ด้านของตัวเอง ----------
 function own(k) {
@@ -392,10 +393,39 @@ function mainChart() {
   let g = ""; for (let v = 0; v <= top; v += gap) g += `<path d="M0 ${Y(v)}H${w}" stroke="var(--line)"/><text x="0" y="${+(Y(v) - 7).toFixed(1)}">${R.rankName(v)}</text>`;
   return `<figure class="chart" data-chart><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="กราฟแรงค์รวม ล่าสุด ${R.rankName(S.overall)}${E.length ? ` เส้นที่ควรได้ถ้าทำ 50% อยู่ที่ ${R.rankName(E.at(-1)[1])}` : ""}">${g}${E.length > 1 ? `<path d="${pathOf(E, X, Y)}" fill="none" stroke="${L50.color}" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round"/>` : ""}<path d="${pathOf(a, X, Y)}" fill="none" stroke="var(--gold)" stroke-width="2.5" stroke-linejoin="round"/><circle cx="${X(a.at(-1)[0])}" cy="${Y(a.at(-1)[1])}" r="5" fill="var(--gold)"/><g data-cur></g><text x="${l}" y="${h - 4}">${D(t0)}</text><text x="${w}" y="${h - 4}" text-anchor="end">${D(a.at(-1)[0])}</text></svg></figure>${E.length > 1 ? `<div class="key"><span style="--c:var(--gold)">คุณ</span><span style="--c:${L50.color}">ควรได้ถ้าทำ 50% (เส้นประ)</span></div>` : ""}`;
 }
+// ---------- ค่าสถานะ 7 ด้าน (สูตรอยู่ใน stats.js) ----------
+// ด้านที่ยังเป็น 0: บอกก้าวแรก
+function statStart(s) {
+  if (!s.on) return "ยังไม่ได้เปิดด้านนี้ แตะเพื่อเลือกในร่างไพรม์";
+  if (s.id === "DIS") return W.day < T.since(S) ? `ทำตามแผนรายสัปดาห์ เริ่มนับ ${D(T.since(S))}` : "ทำตามแผนรายสัปดาห์ ค่าขึ้นเมื่อจบสัปดาห์";
+  if (s.id === "INT") return !lib.questions.some(q => q.area === "pharm") ? "นำเข้าข้อสอบชุดแรก" : W.pre ? `สอบประจำสัปดาห์ เริ่มนับ ${D(S.start)}` : "สอบประจำสัปดาห์ 20 ข้อ";
+  const k = X.areasOpen(S, s)[0], n = S.checks[k].length, goal = i => `“${esc(LADDER[k][i]?.[0])}”`;
+  if (k !== "body") return `ผ่านเป้า ${goal(n)}`;
+  let i = n; while (i < 26 && X.isStr(i + 1) !== (s.id === "STR")) i++;
+  return i === n ? `ผ่านเป้า ${goal(n)}` : `ผ่านเป้า ${goal(n)} ก่อน แล้วต่อด้วย ${goal(i)}`;
+}
+const statHref = s => !s.on ? "#/prime" : s.id === "DIS" ? "#/week" : s.id === "INT" ? (lib.questions.some(q => q.area === "pharm") ? "#/pharm" : "#/library") : "#/area/" + X.areasOpen(S, s)[0];
+function radar(P) {
+  const cx = 160, cy = 142, r = 104, pt = (i, v, m = P.ring) => { const a = -Math.PI / 2 + i * 2 * Math.PI / 7, d = r * v / m; return [+(cx + d * Math.cos(a)).toFixed(1), +(cy + d * Math.sin(a)).toFixed(1)]; };
+  const poly = f => P.list.map((s, i) => pt(i, f(s)).join()).join(" ");
+  return `<figure class="radar"><svg viewBox="0 0 320 278" role="img" aria-label="กราฟค่าสถานะ ${P.list.map(s => `${s.id} ${X.show(s.v)}${s.goal === null ? "" : ` เป้า ${X.show(s.goal)}`}`).join(", ")}">
+  ${[.25, .5, .75, 1].map(k => `<polygon class="grid" points="${poly(() => P.ring * k)}"/>`).join("")}${P.list.map((s, i) => `<path class="grid" d="M${cx} ${cy}L${pt(i, P.ring).join(" ")}"/>`).join("")}
+  <polygon class="goal" points="${poly(s => s.goal || 0)}"/><polygon class="now" points="${poly(s => s.v)}"/>
+  ${P.list.map((s, i) => { const [x, y] = pt(i, s.v), [a, b] = pt(i, i === 0 ? 1.12 : 1.09, 1), side = Math.abs(a - cx) < 60 ? "middle" : a > cx ? "start" : "end"; return `<circle cx="${x}" cy="${y}" r="5" fill="${s.color}"/><text x="${a}" y="${+(b + (b > cy + 60 ? 10 : 4)).toFixed(1)}" text-anchor="${side}" fill="${s.color}">${s.id}</text>`; }).join("")}</svg>
+  <figcaption><span class="k1">ตอนนี้</span><span class="k2">เป้า ${TIERS[P.next]}</span><span>วงนอก = <b>${P.ring}</b></span></figcaption></figure>`;
+}
 function progress() {
+  const P = X.statsOf(S, lib, W.day), r = R.rankAt(S.overall);
+  return `<div class="st"><header><div><h1>ค่าสถานะของฉัน</h1><p>เลเวลรวม <b>${P.level}</b></p></div><a href="#/ranks" aria-label="แรงค์ตอนนี้ ${R.rankName(S.overall)}"><b class="rk">${R.rankName(S.overall)}</b><small>${r.tier < 8 ? `ถัดไป <span>${TIERS[P.next]}</span>` : "แรงค์สูงสุด"}</small></a></header>
+  ${radar(P)}
+  <ul>${P.list.map(s => `<li><a href="${statHref(s)}" style="--c:${s.color}"><i class="code">${s.id}</i><span class="nm"><b>${s.name}</b><small>${s.from}</small></span><span class="val"><b>${X.show(s.v)}</b><small>${s.goal === null ? "ปิดอยู่" : s.v >= s.goal ? "ถึงเป้าแล้ว" : `เป้า ${X.show(s.goal)}`}</small></span>
+  <span class="sb" aria-hidden="true"><i style="width:${s.v / X.MAX * 100}%"></i>${s.goal === null ? "" : `<s style="left:${s.goal / X.MAX * 100}%"></s>`}</span>${s.v ? "" : `<span class="how"><b>เริ่ม:</b> ${statStart(s)}</span>`}</a></li>`).join("")}</ul>
+  <div class="quests"><a href="#/rank"><span>รายละเอียดแรงค์<small>กราฟแรงค์ หน่วยกิต รายสัปดาห์ รายเดือน และวิเคราะห์</small></span>${arrow}</a></div></div>`;
+}
+function rankDetail() {
   const old28 = R.accuracy(S.rounds.filter(r => R.diffDays(r.day, W.day) <= 28), "old"), tops = Object.entries(S.topics).sort((a, b) => a[1].ok / a[1].n - b[1].ok / b[1].n);
   const c = local.credits ||= { ...S.credits }, sum = S.on.reduce((a, k) => a + c[k], 0), same = S.on.every(k => c[k] === S.credits[k]), at = T.weeksDone(S, W.day), E = at > 0 ? base() : null;
-  return `<h1>จัดอันดับ</h1><div style="height:12px"></div>${dash("progress")}
+  return `${back("#/progress", "ค่าสถานะ")}<h1>รายละเอียดแรงค์</h1><div style="height:12px"></div>${dash("rank")}
   ${versus()}
   ${S.hist.length ? mainChart() + `<details style="margin-top:10px"><summary>ดูเป็นตาราง</summary><table><tr><th>วันที่</th><th>แรงค์รวม</th></tr>${series(h => h.overall).slice(1).slice(-20).reverse().map(([d, v]) => `<tr><td>${D(d)}</td><td>${R.rankName(v)} · ${Math.floor(v % 100)} RR</td></tr>`).join("")}</table></details>` : `<p class="soft small" style="margin-top:14px">กราฟจะขึ้นหลังสอบรอบแรกหรือผ่านเป้าแรก</p>`}
   <div class="quests" style="margin-top:20px">${[["#/levels", "เทียบกับตัวเอง 80% 50% 20%", "ใน 1 ปีจะถึงแรงค์ไหน"], ["#/prime", "ร่างไพรม์", "ด้านที่พัฒนาและแรงค์สูงสุด"], ["#/ranks", "ตราแรงค์", "ดูครบ 9 ขั้น"]].map(([h, t, sub]) => `<a href="${h}"><span>${t}<small>${sub}</small></span>${arrow}</a>`).join("")}</div>
@@ -411,7 +441,7 @@ function progress() {
   ${W.pre ? "" : `<div class="gap" style="margin-top:24px"><a class="btn" href="#/act/${R.actOf(S, W.day)}">การ์ดสรุปแอคนี้</a></div>`}`;
 }
 // ---------- ความสม่ำเสมอ: เทียบกับแผนรายสัปดาห์ของตัวเอง (กติกาอยู่ใน steady.js ไม่กระทบแรงค์) ----------
-const dash = on => seg([["#/progress", "ภาพรวม", on === "progress"], ["#/week", "1 สัปดาห์", on === "week"], ["#/month", "1 เดือน", on === "month"], ["#/coach", "วิเคราะห์", on === "coach"]]);
+const dash = on => seg([["#/rank", "ภาพรวม", on === "rank"], ["#/week", "1 สัปดาห์", on === "week"], ["#/month", "1 เดือน", on === "month"], ["#/coach", "วิเคราะห์", on === "coach"]]);
 const dot = c => `<i class="dot" style="background:${c}"></i>`;
 const lvName = t => { const l = T.levelOf(t); return l ? `ระดับ ${l.id}%` : t.n ? "ต่ำกว่า 20%" : "ยังไม่มีผล"; };
 const lvColor = t => T.levelOf(t)?.color || "var(--soft)";
@@ -435,7 +465,7 @@ function week(arg) {
     if (b.kind === "exam" || b.day > today || R.diffDays(b.day, today) > 7) return `<span class="soft small">${b.state === "done" ? "✓ ทำแล้ว" : b.state === "miss" ? "ไม่ได้ทำ" : b.day > today ? "ยังไม่ถึง" : "รอสอบ"}</span>`;
     return `<button class="tick" data-a="did:${esc(b.key)}" aria-pressed="${b.state === "done"}" aria-label="${esc(b.text)}">${b.state === "done" ? "✓ ทำแล้ว" : "ทำแล้ว"}</button>`;
   };
-  return `<h1>จัดอันดับ</h1><div style="height:12px"></div>${dash("week")}
+  return `${back("#/progress", "ค่าสถานะ")}<h1>รายละเอียดแรงค์</h1><div style="height:12px"></div>${dash("week")}
   <div class="row"><h2>${now ? "สัปดาห์นี้" : "สัปดาห์"} ${span2(w, end)}</h2><span style="flex:none"><a class="back" href="#/week/${R.addDays(w, -7)}" aria-label="สัปดาห์ก่อน">‹ ก่อน</a>${now ? "" : `<a class="back" href="#/week/${R.addDays(w, 7)}" aria-label="สัปดาห์ถัดไป">ถัดไป ›</a>`}</span></div>
   ${!t.all ? `<div class="note">${end < T.since(S) || w <= T.since(S) ? `เริ่มนับความสม่ำเสมอ ${D(T.since(S))} พร้อมกับแรงค์` : "สัปดาห์นี้ไม่มีรายการในแผน"} ด้านล่างคือแผนของสัปดาห์นี้</div>` : `<div class="card" style="text-align:center"><div class="big">${t.n ? t.pct : "–"}<small>${t.n ? "%" : ""}</small></div><p><b>${lvName(t)}</b></p>${meter(t)}<p class="soft small">${t.n ? `ทำแล้ว ${t.done} จาก ${t.n} อย่างที่ถึงกำหนด` : "ยังไม่มีอย่างที่ถึงกำหนด"}${t.open ? ` เหลืออีก ${t.open} อย่าง` : ""}</p></div>`}
   <div class="days">${DAYS.map((d, i) => { const day = R.addDays(w, i), x = T.tally(items.filter(b => b.day === day)); return `<div class="${day === today ? "now " : ""}${x.all && x.done === x.all ? "done" : ""}">${d}<i>${x.all ? `${x.done}/${x.all}` : ""}</i></div>`; }).join("")}</div>
@@ -453,7 +483,7 @@ function month(arg) {
   // แรงค์ที่ขึ้นในเดือนนี้ เทียบกับที่ควรขึ้นของแต่ละระดับ นับเฉพาะสัปดาห์ที่จบแล้ว
   const upto = last < today ? R.addDays(last, 1) : today, w0 = Math.max(0, T.weeksDone(S, first)), w1 = T.weeksDone(S, upto), at = day => S.hist.filter(h => R.dayOf(h.t) < day).at(-1)?.overall || 0, gain = (last < today ? at(upto) : S.overall) - at(first);
   const gains = w1 > w0 ? [["<b>คุณ</b>", "var(--gold)", gain], ...T.project(S.on, S.credits).map(l => [l.name, l.color, l.overall[w1] - l.overall[w0]])] : [], top = Math.max(1, ...gains.map(g => g[2]));
-  return `<h1>จัดอันดับ</h1><div style="height:12px"></div>${dash("month")}
+  return `${back("#/progress", "ค่าสถานะ")}<h1>รายละเอียดแรงค์</h1><div style="height:12px"></div>${dash("month")}
   <div class="row"><h2>${monthName(m)}</h2><span style="flex:none"><a class="back" href="#/month/${R.prevMonth(m)}" aria-label="เดือนก่อน">‹ ก่อน</a>${m < cur ? `<a class="back" href="#/month/${nextM}" aria-label="เดือนถัดไป">ถัดไป ›</a>` : ""}</span></div>
   ${t.n ? `<div class="card" style="text-align:center"><div class="big">${t.pct}<small>%</small></div><p><b>${lvName(t)}</b></p>${meter(t)}<p class="soft small">ทำแล้ว ${t.done} จาก ${t.n} อย่างที่ถึงกำหนด</p></div>` : `<div class="note">${last < start ? "เดือนนี้อยู่ก่อนวันเริ่มนับ" : "ยังไม่มีอย่างที่ถึงกำหนดในเดือนนี้"} เริ่มนับ ${D(start)}</div>`}
   <section class="sec"><h2>รายวัน</h2><div class="cal">${DAYS.map(d => `<b>${d}</b>`).join("")}${"<span></span>".repeat(pad)}${Array.from({ length: days }, (_, i) => cell(i)).join("")}</div><p class="soft small" style="margin-top:8px">ยิ่งเข้มยิ่งทำครบ แตะวันเพื่อดูทั้งสัปดาห์</p></section>
@@ -483,7 +513,7 @@ function levelsView() {
 }
 function levels() {
   const V = T.project(S.on, S.credits), end = v => R.rankName(v.overall[YEAR]), all = T.tally(T.rangeItems(S, lib, T.since(S), W.day, W.day)), me = T.levelOf(all);
-  return `${back("#/progress", "จัดอันดับ")}<h1>ตัวคุณที่สม่ำเสมอต่างกัน</h1><p class="soft">คนเดิม แผนเดิม ต่างกันแค่ทำตามแผนได้ 80% 50% หรือ 20% ใน 1 ปีจะอยู่แรงค์ไหน</p>
+  return `${back("#/rank", "รายละเอียดแรงค์")}<h1>ตัวคุณที่สม่ำเสมอต่างกัน</h1><p class="soft">คนเดิม แผนเดิม ต่างกันแค่ทำตามแผนได้ 80% 50% หรือ 20% ใน 1 ปีจะอยู่แรงค์ไหน</p>
   <div class="note"><b>${all.n ? `ตอนนี้คุณทำได้ ${all.pct}% · ${lvName(all)}` : `เริ่มนับ ${D(T.since(S))}`}</b><p class="small">${!all.n ? "ระดับของคุณจะขึ้นหลังวันแรกที่มีรายการในแผน" : me ? `ถ้ารักษาระดับนี้ไว้ ครบ 1 ปีจะอยู่ราว ${end(V.find(v => v.id === me.id))}` : `ขยับขึ้นมาที่ 20% ครบ 1 ปีจะอยู่ราว ${end(V[2])}`}</p></div>
   <div id="vs">${levelsView()}</div>
   <label style="margin-top:16px">เลื่อนดูทีละสัปดาห์<input type="range" min="0" max="${YEAR}" value="${local.vw}" data-vw></label>
@@ -497,7 +527,7 @@ function firstVsNow() {
 }
 function act(n) {
   const now = R.actOf(S, W.day), i = Math.max(0, Math.min(now, parseInt(n) || 0)), x = R.actSummary(S, i), up = S.on.map(k => ({ k, gain: (x.b.pos[k] || 0) - (x.a.pos[k] || 0) })).sort((a, b) => b.gain - a.gain);
-  return `${back("#/progress", "จัดอันดับ")}<p class="row">${i ? `<a class="back" href="#/act/${i - 1}">‹ แอค ${i}</a>` : "<span></span>"}${i < now ? `<a class="back" href="#/act/${i + 1}">แอค ${i + 2} ›</a>` : ""}</p>
+  return `${back("#/rank", "รายละเอียดแรงค์")}<p class="row">${i ? `<a class="back" href="#/act/${i - 1}">‹ แอค ${i}</a>` : "<span></span>"}${i < now ? `<a class="back" href="#/act/${i + 1}">แอค ${i + 2} ›</a>` : ""}</p>
   <div class="res"><p class="soft">แอค ${i + 1} · ${D(x.from)} – ${D(x.to)}${i === now ? " (ยังไม่จบ)" : ""}</p>${bust(lit(x.b.pos), lit(x.a.pos), tint())}<h1 class="rk" style="font-size:34px">${R.rankName(x.b.overall)}</h1><p class="soft">${R.rankName(x.a.overall)} → ${R.rankName(x.b.overall)}</p><p class="delta ${x.gain < 0 ? "down" : "good"}">${sign(+x.gain.toFixed(1))} RR รวม</p></div>
   <section class="sec"><h2>แต่ละด้าน</h2><ul class="list">${up.map(({ k, gain }) => `<li class="row"><span>${AREAS[k].name}<small>${R.rankName(x.b.pos[k] || 0)}</small></span><b class="${gain > 0 ? "good" : gain < 0 ? "down" : "soft"}">${gain ? sign(gain) : "เท่าเดิม"}</b></li>`).join("")}</ul></section>
   <section class="sec"><h2>เรื่องที่เกิดขึ้น</h2><ul class="list"><li class="row"><span>สอบเภสัช</span><b>${x.rounds} รอบ</b></li>${x.best ? `<li class="row"><span>รอบอาทิตย์ที่ดีที่สุด</span><b>${x.best.right}/${x.best.n}</b></li>` : ""}${x.old.n ? `<li class="row"><span>ของเก่าที่ยังจำได้</span><b>${pct(x.old.p)}</b></li>` : ""}${x.checks.map(c => `<li class="row"><span>${esc(LADDER[c.area][c.i]?.[0] || "ผ่านเป้า")}<small>${AREAS[c.area].short} · ${D(c.day)}</small></span></li>`).join("")}</ul></section>`;
@@ -505,7 +535,7 @@ function act(n) {
 function coach(m) {
   const now = W.day.slice(0, 7), month = /^\d{4}-\d{2}$/.test(m || "") ? m : (W.day.slice(8) < "08" ? R.prevMonth(now) : now), x = R.insights(S, lib, month);
   const v = R.velocity(S, W.day), weak = R.weakness(S, lib, W.day);
-  return `<h1>จัดอันดับ</h1><div style="height:12px"></div>${dash("coach")}
+  return `${back("#/progress", "ค่าสถานะ")}<h1>รายละเอียดแรงค์</h1><div style="height:12px"></div>${dash("coach")}
   <div class="row"><h2>${monthName(month)}</h2><span><a class="back" href="#/coach/${R.prevMonth(month)}" aria-label="เดือนก่อน">‹ ก่อน</a>${month < now ? `<a class="back" href="#/coach/${now}">เดือนนี้ ›</a>` : ""}</span></div>
   <div class="card" style="text-align:center"><span class="soft small">ความเร็วการไต่แรงค์รวม 30 วันล่าสุด</span><p class="delta ${v < 0 ? "down" : "good"}">${sign(+v.toFixed(1))} RR/เดือน</p></div>
   <ul class="list"><li class="row"><span>สอบ</span><b>${x.rounds} รอบ</b></li><li class="row"><span>RR เภสัช</span><b>${sign(x.rr)}</b></li><li class="row"><span>แรงค์รวม</span><b>${sign(+x.gain.toFixed(1))} RR</b></li></ul>
@@ -591,16 +621,16 @@ function friends() {
 // ตราครบ 9 ขั้น แตะตราเพื่อดูใบใหญ่
 function ranks(arg) {
   const now = R.rankAt(S.overall).tier, i = Math.max(0, Math.min(8, Number.isInteger(+arg) && arg ? +arg : now));
-  return `${back("#/progress", "จัดอันดับ")}<h1>ตราแรงค์ 9 ขั้น</h1><div class="rkbig">${crest(i, i < now ? 3 : i === now ? R.rankAt(S.overall).step : 0)}<h2 class="rk">${TIERS[i]}</h2><p class="soft small">${i === now ? `ตอนนี้อยู่ ${R.rankName(S.overall)}` : i < now ? "ผ่านมาแล้ว" : `อีก ${Math.ceil(i * 300 - S.overall)} RR จากแรงค์รวมตอนนี้`}</p></div>
+  return `${back("#/rank", "รายละเอียดแรงค์")}<h1>ตราแรงค์ 9 ขั้น</h1><div class="rkbig">${crest(i, i < now ? 3 : i === now ? R.rankAt(S.overall).step : 0)}<h2 class="rk">${TIERS[i]}</h2><p class="soft small">${i === now ? `ตอนนี้อยู่ ${R.rankName(S.overall)}` : i < now ? "ผ่านมาแล้ว" : `อีก ${Math.ceil(i * 300 - S.overall)} RR จากแรงค์รวมตอนนี้`}</p></div>
   <div class="rk9">${TIERS.map((t, k) => `<a href="#/ranks/${k}" ${k === i ? `aria-current="true"` : ""}>${gem(k)}<b class="rk">${t}</b><small>${k === now ? "อยู่ตรงนี้" : k < now ? "✓ ผ่านแล้ว" : ""}</small></a>`).join("")}</div>`;
 }
-const ROUTES = { "": home, pharm, deck: weekCards, review, note, exam, gate, plan, exams, play, cards, area, progress, act, coach, ranks, week, month, levels, library, settings, prime, crit, friends, own };
+const ROUTES = { "": home, pharm, deck: weekCards, review, note, exam, gate, plan, exams, play, cards, area, progress, rank: rankDetail, act, coach, ranks, week, month, levels, library, settings, prime, crit, friends, own };
 const TABS = [["", "หน้าแรก", "M4 11l8-7 8 7v9h-5v-6H9v6H4z"], ["pharm", "เควสต์", "M5 4h11l3 3v13H5zM9 10h6M9 14h6"], ["progress", "จัดอันดับ", "M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6zM9 12l2 2 4-4"], ["library", "ฉัน", "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6"]];
-const PARENT = { deck: "pharm", review: "pharm", note: "pharm", exam: "pharm", gate: "pharm", plan: "pharm", exams: "pharm", area: "pharm", coach: "progress", act: "progress", ranks: "progress", week: "progress", month: "progress", levels: "progress", settings: "library", prime: "progress", crit: "pharm", friends: "library", own: "progress" };
+const PARENT = { deck: "pharm", review: "pharm", note: "pharm", exam: "pharm", gate: "pharm", plan: "pharm", exams: "pharm", area: "pharm", rank: "progress", coach: "progress", act: "progress", ranks: "progress", week: "progress", month: "progress", levels: "progress", settings: "library", prime: "progress", crit: "pharm", friends: "library", own: "progress" };
 let lastRoute = null;
 function render() {
   const [r = "", arg] = location.hash.replace(/^#\/?/, "").split("/"), f = ROUTES[r] || home, full = r === "play" || r === "cards";
-  if (r !== "progress") local.credits = null; if (r !== "prime" && r !== "own") local.areas = null; if (r !== "friends") local.friends = null; if (r !== "plan") { local.draft = null; local.week = null; }
+  if (r !== "rank") local.credits = null; if (r !== "prime" && r !== "own") local.areas = null; if (r !== "friends") local.friends = null; if (r !== "plan") { local.draft = null; local.week = null; }
   W = R.focusWeek(R.weekState(S), lib, S); app.className = full ? "full" : ""; const gate = gated(r); if (gate) DB.checkGoogle(); app.innerHTML = gate ? loginView() : f(arg);
   $("#nav").innerHTML = full || gate ? "" : `<nav aria-label="เมนูหลัก"><div>${TABS.map(([h, t, d]) => `<a href="#/${h}" ${(PARENT[r] ?? r) === h ? 'aria-current="page"' : ""}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${t}</a>`).join("")}</div></nav>`;
   if (lastRoute !== location.hash) { if (!(r === "ranks" && lastRoute?.startsWith("#/ranks"))) scrollTo(0, 0); lastRoute = location.hash; }
