@@ -7,6 +7,7 @@ import { textToPack } from "./textimport.js";
 import { fromMira, isMira } from "./mira.js";
 import * as T from "./steady.js";
 import * as X from "./stats.js";
+import { eventsOn } from "./calendar.js";
 
 const $ = s => document.querySelector(s), app = $("#app");
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";");
@@ -456,8 +457,23 @@ function versus() {
   return `<ul class="list">${me}${row(E[at], L50.color, "ควรได้ถ้าทำ 50%", n < 1 ? `เมื่อครบ 1 เดือน (${D(R.addDays(T.since(S), 28))})` : `${Math.floor(E[at] % 100)} / 100 RR · จบสัปดาห์ที่ ${n}`)}</ul>
   <div class="note" style="margin-top:6px"><b>${n < 1 ? (n < 0 ? `เริ่มเทียบ ${D(T.since(S))}` : "เทียบครั้งแรกเมื่อจบสัปดาห์นี้") : d > 0 ? `นำเส้น 50% อยู่ ${d} RR` : d < 0 ? `ตามเส้น 50% อยู่ ${-d} RR` : "อยู่บนเส้น 50% พอดี"}</b><p class="small">${all.n ? `ตั้งแต่เริ่มทำตามแผนจริง ${all.pct}% (${lvName(all)})` : "ทำตามแผนรายสัปดาห์แล้วระดับจะขึ้นที่นี่"} <a href="#/week">ดูรายสัปดาห์</a></p></div>`;
 }
+// ---------- Google Calendar: แสดงอย่างเดียว เก็บในหน่วยความจำ แยกตามบัญชี หายเมื่อปิดแอป ----------
+const CAL_FRESH = 5 * 60000;
+const cal = () => { const uid = DB.state.session?.uid || ""; if (local.cal?.uid !== uid) local.cal = { uid, linked: null, weeks: {}, error: "" }; return local.cal; };
+const calShown = () => /^#\/(week|settings)/.test(location.hash) && !document.activeElement?.matches("input,textarea,select");
+// โหลดเบื้องหลังแล้ววาดใหม่ ถ้าโหลดไม่ได้ยังแสดงของที่โหลดไว้ก่อนหน้า
+function loadCal(w) {
+  const C = cal(), k = w || "status", x = C.weeks[k] ||= { at: 0, events: [] };
+  if (!DB.cloudReady || !C.uid || x.busy || Date.now() - x.at < CAL_FRESH || (w && C.linked === false)) return x;
+  x.busy = true; x.at = Date.now();
+  DB.calendar(w ? { action: "events", from: w, to: R.addDays(w, 6) } : { action: "status" })
+    .then(j => { C.linked = !!j.linked; if (w) x.events = j.events || []; x.ok = true; x.error = ""; }, e => { x.error = e.message; })
+    .then(() => { x.busy = false; if (local.cal === C && calShown()) render(); });
+  return x;
+}
+const calNote = x => { const C = cal(); return !C.uid || !DB.cloudReady ? "" : x.error ? `<p class="soft small" role="status">${esc(x.error)}</p>` : C.linked === false ? `<a class="back" href="#/settings">เชื่อม Google Calendar ›</a>` : x.busy && !x.ok ? `<p class="soft small" role="status">กำลังดึงนัดจาก Google Calendar</p>` : ""; };
 function week(arg) {
-  const today = W.day, okDay = /^\d{4}-\d{2}-\d{2}$/.test(arg || ""), w = okDay && R.weekOf(arg) <= W.week ? R.weekOf(arg) : W.week, end = R.addDays(w, 6), now = w === W.week, items = T.weekItems(S, lib, w, today), t = T.tally(items), best = t.all ? Math.floor((t.done + t.open) * 100 / t.all) : 0;
+  const today = W.day, okDay = /^\d{4}-\d{2}-\d{2}$/.test(arg || ""), w = okDay && R.weekOf(arg) <= W.week ? R.weekOf(arg) : W.week, end = R.addDays(w, 6), now = w === W.week, items = T.weekItems(S, lib, w, today), t = T.tally(items), best = t.all ? Math.floor((t.done + t.open) * 100 / t.all) : 0, G = loadCal(w);
   const goals = T.LEVELS.map(l => { const k = T.need(t, l.id); return `<li class="row"><span>${dot(l.color)}จบที่ ${l.id}%</span><span class="${k === 0 ? "good" : k === null ? "soft" : ""}">${k === 0 ? "✓ ถึงแล้ว" : k === null ? "ไม่ทันแล้ว" : `ทำอีก ${k} อย่าง`}</span></li>`; }).join("");
   const tick = b => {
     if (b.state === "off") return `<span class="soft small">ไม่นับ</span>`;
@@ -471,7 +487,8 @@ function week(arg) {
   <div class="days">${DAYS.map((d, i) => { const day = R.addDays(w, i), x = T.tally(items.filter(b => b.day === day)); return `<div class="${day === today ? "now " : ""}${x.all && x.done === x.all ? "done" : ""}">${d}<i>${x.all ? `${x.done}/${x.all}` : ""}</i></div>`; }).join("")}</div>
   ${t.open ? `<section class="sec"><h2>อยากจบสัปดาห์ที่ระดับไหน</h2><ul class="list">${goals}</ul><p class="soft small">ทำที่เหลือครบจะจบที่ ${best}%</p></section>` : ""}
   <section class="sec"><h2>เช็ครายวัน</h2><p class="soft small">การ์ด ควิซ และการสอบในเกมนับให้เอง ส่วนที่ทำนอกเกมกดเองได้ ย้อนหลังไม่เกิน 7 วัน</p>
-  ${DAYS.map((_, i) => { const day = R.addDays(w, i), L = items.filter(b => b.day === day); return L.length ? `<div class="day"><b class="${day === today ? "gold" : ""}">${D(day, { weekday: "long", day: "numeric", month: "short" })}</b>${L.map(b => `<div class="blk"><time>${esc(b.at)}</time><span>${esc(b.text)}<small>${T.KINDS[b.kind]}</small></span>${tick(b)}</div>`).join("")}</div>` : ""; }).join("")}<a class="back" href="#/plan">แก้แผนรายสัปดาห์ ›</a></section>
+  ${calNote(G)}
+  ${DAYS.map((_, i) => { const day = R.addDays(w, i), L = [...eventsOn(G.events, day).map(e => ({ at: e.at, html: `<div class="blk ev"><time>${e.at || "–"}</time><span>${esc(e.text)}${e.note ? `<small>${e.note}</small>` : ""}</span><span class="soft small">ปฏิทิน</span></div>` })), ...items.filter(b => b.day === day).map(b => ({ at: b.at, html: `<div class="blk"><time>${esc(b.at)}</time><span>${esc(b.text)}<small>${T.KINDS[b.kind]}</small></span>${tick(b)}</div>` }))].sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0); return L.length ? `<div class="day"><b class="${day === today ? "gold" : ""}">${D(day, { weekday: "long", day: "numeric", month: "short" })}</b>${L.map(x => x.html).join("")}</div>` : ""; }).join("")}<a class="back" href="#/plan">แก้แผนรายสัปดาห์ ›</a></section>
   ${t.n ? `<section class="sec"><h2>แยกตามประเภท</h2>${kindRows(items)}</section>` : ""}`;
 }
 function month(arg) {
@@ -576,11 +593,20 @@ function library() {
   ${flags.length ? `<section class="sec"><h2>ข้อที่แจ้งว่าน่าสงสัย ${flags.length} ข้อ</h2><p class="soft small">ไม่ออกสอบอีกจนกว่าจะยกเลิก ส่งให้ Claude ตรวจกับชีทได้</p><ul class="list">${flags.map(f => `<li class="row"><span>${esc(lib.byId[f]?.text || f)}</span><button data-a="flag:${esc(f)}">ยกเลิก</button></li>`).join("")}</ul>${btn("copyFlags", "คัดลอกให้ Claude ตรวจ")}</section>` : ""}
   <div class="quests" style="margin-top:28px"><a href="#/settings"><span>ตั้งค่า<small>บัญชี สำรองข้อมูล กติกา และชื่อแรงค์</small></span>${arrow}</a></div>`;
 }
+function calSettings() {
+  if (!DB.cloudReady || DB.localOnly()) return "";
+  const x = loadCal(), C = cal(), head = `<section class="sec"><h2>Google Calendar</h2>`;
+  if (C.linked) return `${head}<p>เชื่อมแล้ว${C.name ? `: ${esc(C.name)}` : ""}</p><p class="soft small">นัดขึ้นในหน้าเช็ครายวัน แสดงอย่างเดียว ไม่นับเข้าวินัยหรือแรงค์</p><div class="gap"><a class="btn" href="#/week">ดูสัปดาห์นี้</a></div><button class="link" data-a="calOff">เลิกเชื่อมและลบลิงก์</button></section>`;
+  if (C.linked === null) return `${head}<p class="soft small">${x.error ? esc(x.error) : "กำลังโหลด"}</p></section>`;
+  return `${head}<p class="soft small">ดูนัดของคุณคู่กับแผนในเกม ไม่นับเข้าวินัยหรือแรงค์</p><details><summary>วิธีหาลิงก์ (ทำบนคอม)</summary><ol class="small"><li>เปิด calendar.google.com แล้วเข้า การตั้งค่า</li><li>เลือกปฏิทินทางซ้าย แล้วกด ผสานรวมปฏิทิน</li><li>คัดลอก “ที่อยู่ลับในรูปแบบ iCal”</li></ol></details>
+  <form data-f="calendar"><label>ที่อยู่ลับในรูปแบบ iCal<input name="url" type="text" inputmode="url" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" required placeholder="https://calendar.google.com/…/basic.ics"></label><p class="soft small">ใครมีลิงก์นี้จะเห็นนัดทั้งหมดในปฏิทิน อย่าส่งให้ใคร เพื่อนในเกมมองไม่เห็น${DB.state.role?.owner ? "" : " แต่เจ้าของเกมที่ดูแลฐานข้อมูลเปิดดูได้"}</p><button>เชื่อมปฏิทิน</button></form></section>`;
+}
 function settings() {
   const s = DB.state;
   return `${back("#/library", "ฉัน")}<h1>ตั้งค่า</h1>
   <section class="sec"><h2>สำรองออนไลน์</h2>${!DB.cloudReady ? `<p class="soft">ยังไม่ได้เชื่อมที่เก็บออนไลน์ ข้อมูลอยู่ในเครื่องนี้เครื่องเดียว ทำตามคู่มือตอนอยู่หน้าคอม</p>` : s.session ? `<p>${esc(DB.idOf(s.session.email) || "ล็อกอินแล้ว")}</p><p class="soft small">${s.sync === "busy" ? "กำลังซิงก์" : s.sync === "off" ? esc(s.error) : s.lastSync ? `ซิงก์ล่าสุด ${new Date(s.lastSync).toLocaleString("th-TH", { dateStyle: "medium", timeStyle: "short" })}` : ""}</p><div class="gap">${btn("sync", "ซิงก์ตอนนี้")}${btn("auth:pass", "เปลี่ยนรหัสผ่าน")}</div><button class="link" data-a="logout">ออกจากระบบในเครื่องนี้</button>` : `${s.error ? `<p class="down">${esc(s.error)}</p>` : ""}${btn("askLogin", "ล็อกอิน", "ให้ข้อมูลตรงกันทุกเครื่อง", "go")}`}</section>
   ${s.session && s.role?.owner ? `<div class="quests" style="margin-top:20px"><a href="#/friends"><span>เพื่อนและเนื้อหา<small>ดูว่าใครสมัครแล้ว และเลือกว่าใครเห็นชุดไหน</small></span>${arrow}</a></div>` : ""}
+  ${calSettings()}
   <section class="sec"><h2>ไฟล์สำรอง</h2><p class="soft small">มีประวัติทั้งหมดและข้อสอบจากชีท เก็บไว้ในที่ส่วนตัว</p><div class="gap">${btn("export", "บันทึกไฟล์สำรอง")}<label class="btn" style="color:var(--ink);font-size:17px">กู้จากไฟล์สำรอง<input type="file" accept=".json,application/json" data-file="backup" hidden></label></div></section>
   <section class="sec"><h2>กติกา</h2><form data-f="rules"><label>เริ่มนับแรงค์<input type="date" name="start" value="${S.start}" required></label><label>ถ้าไม่ได้สอบทั้งสองรอบในสัปดาห์<select name="miss"><option value="0" ${S.settings.missBoth ? "" : "selected"}>ไม่หัก RR</option><option value="10" ${S.settings.missBoth ? "selected" : ""}>หัก 10 RR</option></select></label><label>เทอมที่กำลังเรียน<select name="term">${Array.from({ length: 12 }, (_, i) => i - 3).map(n => `<option value="${n}" ${n === S.settings.term ? "selected" : ""}>${R.termName(n)}</option>`).join("")}</select></label><p class="soft small">พอเปลี่ยนเทอม วิชาของเทอมก่อนจะกลายเป็นของเก่าไว้ทวน แรงค์ไม่เปลี่ยน</p><button>บันทึกกติกา</button></form></section>
   <section class="sec"><h2>ชุดตราแรงค์</h2><p class="soft small">สลับได้ตลอด แรงค์และ RR ไม่เปลี่ยน</p><div class="rk9 two">${[["3d", "ปั้น 3D โลหะ"], ["2d", "ปั้น 3D ลายเส้น"], ["draw", "วาดในเกม"], ["image", "รูปจากโค้ดของคุณ"]].map(([k, t]) => { const on = (S.settings.crest || "3d") === k; return `<button data-a="crest:${k}" aria-pressed="${on}"><span class="trio">${[0, 3, 8].map(i => crest(i, 0, true, k === "draw" ? "" : k)).join("")}</span><b>${t}</b><small>${on ? "✓ ใช้อยู่" : "แตะเพื่อใช้"}</small></button>`; }).join("")}</div></section>
@@ -681,6 +707,7 @@ const ACT = {
   importPack: async () => { const p = local.pack; const ok = p?.list.filter(x => !x.err.length); if (!ok?.length) return; for (const x of ok) await DB.addPack(x.data); local.pack = null; Object.assign(local.imp, { text: "", topic: "", name: "", at: 0 }); refresh(); render(); say("นำเข้าแล้ว"); },
   cancelPack: () => { local.pack = null; local.imp.at = 0; render(); },
   undoPack: async () => { const p = lib.packs.slice().sort((a, b) => b.t - a.t)[0]; if (!p || !confirm(`ถอน “${p.data.title || p.id}” ใช่ไหม ประวัติการสอบยังอยู่ แต่จะนำรุ่นนี้กลับมาอีกไม่ได้`)) return; await log("packOff", { pid: p.id, rev: p.rev }); render(); say("ถอนแล้ว"); },
+  calOff: async () => { if (!confirm("เลิกเชื่อมและลบลิงก์ที่เก็บไว้ใช่ไหม นัดใน Google ไม่ถูกแตะ")) return; await DB.calendar({ action: "remove" }); local.cal = null; cal().linked = false; render(); say("เลิกเชื่อมแล้ว"); },
   export: exportFile, sync: async () => { await DB.sync(); say(DB.state.sync === "ok" ? "ซิงก์แล้ว" : DB.state.error); }, logout: async () => { await DB.logout(); say("ออกจากระบบแล้ว ข้อมูลในเครื่องยังอยู่"); },
 };
 const FORM = {
@@ -715,6 +742,7 @@ const FORM = {
   login: async f => { say("กำลังล็อกอิน"); (local.auth ||= { mode: "login" }).email = f.email; try { await DB.login(f.email, f.password); } catch (e) { DB.state.error = e.message; render(); $("#say").textContent = ""; return; } local.auth = null; refresh(); render(); say(DB.state.sync === "ok" ? "ล็อกอินและซิงก์แล้ว" : DB.state.error); },
   signup: async f => { if (await DB.usedBefore() && !confirm("เครื่องนี้เคยล็อกอินบัญชีอื่น แรงค์และข้อมูลในเครื่องนี้จะไปอยู่กับไอดีใหม่ด้วย สมัครเลยไหม")) return; await register(f, id => DB.signup(id, f.password)); },
   setup: f => register(f, id => DB.setupAccount(local.auth.code, id, f.password)),
+  calendar: async f => { say("กำลังตรวจลิงก์"); const j = await DB.calendar({ action: "save", url: f.url.trim() }); local.cal = null; Object.assign(cal(), { linked: true, name: j.name }); render(); say("เชื่อมปฏิทินแล้ว"); },
   pass: async f => { await DB.setPassword(f.password); local.auth = null; render(); say("ตั้งรหัสผ่านแล้ว"); DB.sync(); },
 };
 // สมัคร หรือตั้งไอดีให้บัญชีเดิม แล้วล็อกอินต่อทันที

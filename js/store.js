@@ -135,6 +135,17 @@ async function api(path, opt = {}) {
   if (!r.ok) throw new Error(`ที่เก็บออนไลน์ตอบ ${r.status}: ${(await r.text()).slice(0, 140)}`);
   return r.status === 201 || r.status === 204 ? null : r.json().catch(() => null);
 }
+// ---------- Google Calendar (supabase/functions/calendar) ----------
+// ลิงก์ลับส่งไปเก็บที่ฟังก์ชันอย่างเดียว ไม่เก็บในเครื่องและไม่อยู่ในไฟล์สำรอง
+const CAL = { url: "ลิงก์ไม่ถูกต้อง ใช้ “ที่อยู่ลับในรูปแบบ iCal” ที่ลงท้ายด้วย basic.ics", gone: "Google ไม่รับลิงก์นี้แล้ว อาจถูกรีเซ็ต ให้เชื่อมใหม่ในตั้งค่า", google: "Google Calendar ไม่ตอบ ลองใหม่ภายหลัง", big: "ปฏิทินนี้ใหญ่เกินไป ลองใช้ปฏิทินอื่น", read: "อ่านปฏิทินนี้ไม่ได้", login: "ล็อกอินใหม่อีกครั้งก่อนเชื่อมปฏิทิน" };
+export async function calendar(body) {
+  if (state.session.exp < Date.now() + 60000) await keep(await token("refresh_token", { refresh_token: state.session.refresh }));
+  const r = await fetch(`${base}/functions/v1/calendar`, { method: "POST", headers: { apikey: key, Authorization: "Bearer " + state.session.access, "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .catch(() => { throw new TypeError("ยังไม่มีอินเทอร์เน็ต จึงยังดึงนัดไม่ได้"); });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(CAL[j.error] || `ดึงปฏิทินไม่ได้ (${r.status}) ลองใหม่อีกครั้ง`);
+  return j;
+}
 let running = null, again = false, timer;
 const syncSoon = () => { clearTimeout(timer); timer = setTimeout(() => sync(), 600); };
 // bg = ซิงก์เบื้องหลังตามรอบ วาดหน้าใหม่เฉพาะเมื่อมีของเปลี่ยน
